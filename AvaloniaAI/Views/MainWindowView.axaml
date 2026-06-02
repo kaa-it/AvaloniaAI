@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AvaloniaAI.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        x:Class="AvaloniaAI.Views.MainWindowView"
+        x:DataType="vm:MainWindowViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="AvaloniaAI">
+
+    <Design.DataContext>
+        <!-- This only sets the DataContext for the previewer in an IDE,
+             to set the actual DataContext for runtime, set the DataContext property in code (look at App.axaml.cs) -->
+        <vm:MainWindowViewModel/>
+    </Design.DataContext>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*"
+          Margin="24"
+          RowSpacing="12">
+        <TextBox Grid.Row="0"
+                 Text="{Binding RequestText}"
+                 Watermark="Введите запрос"
+                 AcceptsReturn="True"
+                 TextWrapping="Wrap"
+                 MinHeight="120"/>
+
+        <Button Grid.Row="1"
+                Content="Отправить"
+                Command="{Binding SendCommand}"
+                HorizontalAlignment="Left"/>
+
+        <ProgressBar Grid.Row="2"
+                     IsIndeterminate="True"
+                     IsVisible="{Binding IsLoading}"
+                     Height="6"/>
+
+        <TextBox Grid.Row="3"
+                 Text="{Binding ResponseText}"
+                 IsReadOnly="True"
+                 AcceptsReturn="True"
+                 TextWrapping="Wrap"
+                 IsVisible="{Binding !IsLoading}"/>
+    </Grid>
+
+</Window>
