@@ -9,7 +9,7 @@ namespace AvaloniaAI.ViewModels;
 public partial class MainWindowViewModel : ViewModelBase
 {
     private readonly AiService? _aiService;
-
+    
     [ObservableProperty]
     private string _requestText = string.Empty;
 

@@ -8,7 +8,6 @@ using AvaloniaAI.Services;
 using AvaloniaAI.ViewModels;
 using AvaloniaAI.Views;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Http;
 
 namespace AvaloniaAI;
 
@@ -24,12 +23,12 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         var services = new ServiceCollection();
-
-        services.AddHttpClient("authClient", client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(30);
-        });
-        services.AddTransient<AiService>();
+        
+        var apiKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
+                     ?? throw new InvalidOperationException("ANTHROPIC_API_KEY environment variable is not set.");
+        
+        
+        services.AddTransient(_ => new AiService(apiKey));
         services.AddTransient<MainWindowViewModel>();
 
         _serviceProvider = services.BuildServiceProvider();
