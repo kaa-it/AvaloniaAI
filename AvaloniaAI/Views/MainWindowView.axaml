@@ -24,11 +24,15 @@
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
                  MinHeight="120"/>
-
-        <Button Grid.Row="1"
-                Content="Отправить"
-                Command="{Binding SendCommand}"
-                HorizontalAlignment="Left"/>
+        
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10">
+            <Button Content="Отправить"
+                    Command="{Binding SendCommand}"
+                    HorizontalAlignment="Left"/>
+            <Button Content="Отправить с опциями"
+                    Command="{Binding SendWithOptionsCommand}"
+                    HorizontalAlignment="Left"/>
+        </StackPanel>
 
         <ProgressBar Grid.Row="2"
                      IsIndeterminate="True"

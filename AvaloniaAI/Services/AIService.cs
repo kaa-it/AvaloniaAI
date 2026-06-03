@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Anthropic;
@@ -28,6 +30,51 @@ public sealed class AiService(string _apiKey)
         };
 
         var message = await _client.Messages.Create(parameters);
+
+        return string.Concat(
+            string.Concat(
+                message.Content
+                    .Select(block => block.Value)
+                    .OfType<TextBlock>()
+                    .Select(textBlock => textBlock.Text ?? string.Empty)));
+    }
+
+    public async Task<string> SendRequestWithOptionsAsync(string request, CancellationToken cancellationToken = default)
+    {
+        MessageCreateParams parameters = new()
+        {
+            MaxTokens = 1024,
+            StopSequences = [ "}" ],
+            Messages =
+            [
+                new()
+                {
+                    Role = Role.User,
+                    Content = request,
+                },
+            ],
+            OutputConfig = new ()
+            {
+              Format  = new JsonOutputFormat
+              {
+                  Schema = new Dictionary<string, JsonElement>
+                  {
+                      ["type"] = JsonSerializer.SerializeToElement("object"),
+                      ["properties"] = JsonSerializer.SerializeToElement(new 
+                      {
+                        capital = new { type = "string", description = "The capital of the country" }
+                      }),
+                      ["required"] = JsonSerializer.SerializeToElement(new[] { "capital" }),
+                      ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+                  }
+              }
+            },
+            Model = Model.ClaudeOpus4_8,
+        };
+
+        var message = await _client.Messages.Create(parameters);
+        
+        Console.WriteLine(message);
 
         return string.Concat(
             string.Concat(
