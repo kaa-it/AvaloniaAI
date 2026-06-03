@@ -23,7 +23,9 @@
                  Watermark="Введите запрос"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
-                 MinHeight="120"/>
+                 MinHeight="120"
+                 MaxHeight="120"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"/>
         
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10">
             <Button Content="Отправить"
@@ -44,7 +46,8 @@
                  IsReadOnly="True"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
-                 IsVisible="{Binding !IsLoading}"/>
+                 IsVisible="{Binding !IsLoading}"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"/>
     </Grid>
 
 </Window>

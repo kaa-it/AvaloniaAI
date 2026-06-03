@@ -17,7 +17,7 @@ public sealed class AiService(string _apiKey)
     {
         MessageCreateParams parameters = new()
         {
-            MaxTokens = 1024,
+            MaxTokens = 50000,
             Messages =
             [
                 new()
@@ -30,6 +30,8 @@ public sealed class AiService(string _apiKey)
         };
 
         var message = await _client.Messages.Create(parameters);
+        
+        Console.WriteLine(message);
 
         return string.Concat(
             string.Concat(
