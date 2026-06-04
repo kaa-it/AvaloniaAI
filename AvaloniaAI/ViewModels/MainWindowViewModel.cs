@@ -15,6 +15,8 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _responseText = string.Empty;
 
     [ObservableProperty] private bool _isLoading;
+    
+    [ObservableProperty] private double _temperature;
 
     public MainWindowViewModel()
     {
@@ -77,4 +79,29 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    [RelayCommand]
+    private async Task SendWithTemperatureAsync()
+    {
+        if (_aiService is null)
+        {
+            ResponseText = "AIService is not available.";
+            return;
+        }
+
+        try
+        {
+            IsLoading = true;
+            ResponseText = string.Empty;
+
+            ResponseText = await _aiService.SendRequestWithTemperatureAsync(RequestText, Temperature);
+        }
+        catch (Exception exception)
+        {
+            ResponseText = $"Request failed: {exception.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
 }

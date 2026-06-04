@@ -85,4 +85,33 @@ public sealed class AiService(string _apiKey)
                     .OfType<TextBlock>()
                     .Select(textBlock => textBlock.Text ?? string.Empty)));
     }
+    
+    public async Task<string> SendRequestWithTemperatureAsync(string request, double temperature, CancellationToken cancellationToken = default)
+    {
+        MessageCreateParams parameters = new()
+        {
+            MaxTokens = 50000,
+            Messages =
+            [
+                new()
+                {
+                    Role = Role.User,
+                    Content = request,
+                },
+            ],
+            Model = Model.ClaudeOpus4_5,
+            Temperature = temperature,
+        };
+
+        var message = await _client.Messages.Create(parameters);
+        
+        Console.WriteLine(message);
+
+        return string.Concat(
+            string.Concat(
+                message.Content
+                    .Select(block => block.Value)
+                    .OfType<TextBlock>()
+                    .Select(textBlock => textBlock.Text ?? string.Empty)));
+    }
 }

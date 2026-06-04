@@ -34,6 +34,16 @@
             <Button Content="Отправить с опциями"
                     Command="{Binding SendWithOptionsCommand}"
                     HorizontalAlignment="Left"/>
+            
+            <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Margin="0 5">Температура:</TextBlock>
+                <NumericUpDown Value="{Binding Path=Temperature}" Increment="0.05"
+                               FormatString="0.00"
+                               Minimum="0" Maximum="1.2"/>
+            </StackPanel>
+            <Button Content="Отправить с температурой"
+                    Command="{Binding SendWithTemperatureCommand}"
+                    HorizontalAlignment="Left"/>
         </StackPanel>
 
         <ProgressBar Grid.Row="2"
