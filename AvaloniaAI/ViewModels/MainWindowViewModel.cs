@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Anthropic.Models.Messages;
 using AvaloniaAI.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,6 +18,10 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _isLoading;
     
     [ObservableProperty] private double _temperature;
+    
+    public Effort[] Efforts { get; } = Enum.GetValues<Effort>();
+    
+    [ObservableProperty] private Effort _selectedEffort;
 
     public MainWindowViewModel()
     {
@@ -94,6 +99,32 @@ public partial class MainWindowViewModel : ViewModelBase
             ResponseText = string.Empty;
 
             ResponseText = await _aiService.SendRequestWithTemperatureAsync(RequestText, Temperature);
+        }
+        catch (Exception exception)
+        {
+            ResponseText = $"Request failed: {exception.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+    
+    [RelayCommand]
+    private async Task SendWithEffortAsync()
+    {
+        if (_aiService is null)
+        {
+            ResponseText = "AIService is not available.";
+            return;
+        }
+
+        try
+        {
+            IsLoading = true;
+            ResponseText = string.Empty;
+
+            ResponseText = await _aiService.SendRequestWithEffortAsync(RequestText, SelectedEffort);
         }
         catch (Exception exception)
         {
