@@ -1,6 +1,11 @@
 @Agent_HostAddress = http://localhost:5246
 
-GET {{Agent_HostAddress}}/weatherforecast/
+POST {{Agent_HostAddress}}/api/message/
 Accept: application/json
+Content-Type: application/json
+
+{
+   "Text": "Test message"
+}
 
 ###
