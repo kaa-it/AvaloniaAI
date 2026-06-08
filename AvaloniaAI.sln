@@ -2,6 +2,13 @@
 Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AvaloniaAI", "AvaloniaAI\AvaloniaAI.csproj", "{F421C867-5238-4F6D-A959-A6493548A302}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Agent", "Agent\Agent.csproj", "{6BE9D454-9191-4921-94AE-7FCF4D125F1D}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{14A7F3E8-A579-4DED-8980-CBACDFD9CA4A}"
+	ProjectSection(SolutionItems) = preProject
+		compose.yaml = compose.yaml
+	EndProjectSection
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -12,5 +19,9 @@ Global
 		{F421C867-5238-4F6D-A959-A6493548A302}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{F421C867-5238-4F6D-A959-A6493548A302}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{F421C867-5238-4F6D-A959-A6493548A302}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6BE9D454-9191-4921-94AE-7FCF4D125F1D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6BE9D454-9191-4921-94AE-7FCF4D125F1D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6BE9D454-9191-4921-94AE-7FCF4D125F1D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6BE9D454-9191-4921-94AE-7FCF4D125F1D}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

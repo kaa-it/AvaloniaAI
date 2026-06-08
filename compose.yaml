@@ -1,0 +1,7 @@
+﻿services:
+  agent:
+    image: agent
+    build:
+      context: .
+      dockerfile: Agent/Dockerfile
+
