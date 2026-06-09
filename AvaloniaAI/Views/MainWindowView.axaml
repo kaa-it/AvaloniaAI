@@ -15,7 +15,7 @@
         <vm:MainWindowViewModel/>
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto, Auto, *"
+    <Grid RowDefinitions="Auto,Auto,Auto,  *"
           Margin="24"
           RowSpacing="12">
         <TextBox Grid.Row="0"
@@ -31,34 +31,14 @@
             <Button Content="Отправить"
                     Command="{Binding SendCommand}"
                     HorizontalAlignment="Left"/>
-            <Button Content="Отправить с опциями"
-                    Command="{Binding SendWithOptionsCommand}"
-                    HorizontalAlignment="Left"/>
-            
-            <StackPanel Orientation="Horizontal" Spacing="5">
-                <TextBlock Margin="0 5">Температура:</TextBlock>
-                <NumericUpDown Value="{Binding Path=Temperature}" Increment="0.05"
-                               FormatString="0.00"
-                               Minimum="0" Maximum="1.2"/>
-            </StackPanel>
-            <Button Content="Отправить с температурой"
-                    Command="{Binding SendWithTemperatureCommand}"
-                    HorizontalAlignment="Left"/>
-        </StackPanel>
-        
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
-            <TextBlock Margin="0 7">Effort:</TextBlock>
-            <ComboBox ItemsSource="{Binding Efforts }"
-                      SelectedItem="{Binding SelectedEffort}"/>
-            <Button Content="Отправить с Effort" Command="{Binding SendWithEffortCommand}"/>
         </StackPanel>
 
-        <ProgressBar Grid.Row="3"
+        <ProgressBar Grid.Row="2"
                      IsIndeterminate="True"
                      IsVisible="{Binding IsLoading}"
                      Height="6"/>
 
-        <TextBox Grid.Row="4"
+        <TextBox Grid.Row="3"
                  Text="{Binding ResponseText}"
                  IsReadOnly="True"
                  AcceptsReturn="True"

@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
-using System.Net.Http.Json;
-using System.Text;
+using Anthropic;
+using Anthropic.Models.Messages;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -20,25 +19,11 @@ namespace ClaudeMemoryManager
         public string Content { get; set; }
     }
 
-    public class AnthropicRequest
-    {
-        [JsonPropertyName("model")]
-        public string Model { get; set; } = "claude-3-5-sonnet-20241022";
-
-        [JsonPropertyName("max_tokens")]
-        public int MaxTokens { get; set; } = 4096;
-
-        [JsonPropertyName("system")]
-        public string System { get; set; }
-
-        [JsonPropertyName("messages")]
-        public List<ChatMessage> Messages { get; set; }
-    }
-
     // 2. Основной менеджер контекста
-    public class ClaudeConversationManager(HttpClient httpClient, string apiKey)
+    public class ClaudeConversationManager(string apiKey)
     {
         private readonly List<ChatMessage> _history = new();
+        private readonly AnthropicClient _client = new() { ApiKey = apiKey };
         
         // Долговременная сжатая память
         private string _memorySummary = "Проект инициализирован. Предыдущих обсуждений нет.";
@@ -102,30 +87,31 @@ namespace ClaudeMemoryManager
             _memorySummary = newSummary;
         }
 
-        // Вспомогательный метод для прямого HTTP-запроса к Anthropic
+        // Вспомогательный метод для запроса к Anthropic через SDK
         private async Task<string> CallClaudeApiAsync(string systemPrompt, List<ChatMessage> messages)
         {
-            var requestBody = new AnthropicRequest
+            var parameters = new MessageCreateParams
             {
+                Model = Model.ClaudeOpus4_8,
+                MaxTokens = 4096,
                 System = systemPrompt,
-                Messages = messages
+                Messages =
+                [
+                    ..messages.Select(message => new MessageParam
+                    {
+                        Role = message.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase)
+                            ? Role.Assistant
+                            : Role.User,
+                        Content = message.Content,
+                    }),
+                ],
             };
 
-            var request = new HttpRequestMessage(HttpMethod.Post, "https://anthropic.com");
-            request.Headers.Add("x-api-key", apiKey);
-            request.Headers.Add("anthropic-version", "2023-06-01"); // Актуальная версия API
-            request.Content = JsonContent.Create(requestBody);
-
-            var response = await httpClient.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-
-            using var jsonDocument = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-            
-            // Извлекаем текст ответа из структуры Anthropic (content[0].text)
-            var root = jsonDocument.RootElement;
-            string textResult = root.GetProperty("content")[0].GetProperty("text").GetString();
-
-            return textResult;
+            var message = await _client.Messages.Create(parameters);
+            return string.Concat(message.Content
+                .Select(block => block.Value)
+                .OfType<TextBlock>()
+                .Select(textBlock => textBlock.Text ?? string.Empty));
         }
 
         private int CalculateHistorySize()

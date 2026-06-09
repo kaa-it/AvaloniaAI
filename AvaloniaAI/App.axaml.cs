@@ -24,17 +24,7 @@ public partial class App : Application
     {
         var services = new ServiceCollection();
         
-        if (Avalonia.Controls.Design.IsDesignMode)
-        {
-            // Explicitly set variables for the previewer background process
-            Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", "your_value_here");
-        }
-        
-        var apiKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
-                     ?? throw new InvalidOperationException("ANTHROPIC_API_KEY environment variable is not set.");
-        
-        
-        services.AddTransient(_ => new AiService(apiKey));
+        services.AddTransient(_ => new AiService());
         services.AddTransient<MainWindowViewModel>();
 
         _serviceProvider = services.BuildServiceProvider();

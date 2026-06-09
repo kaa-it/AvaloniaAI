@@ -1,3 +1,5 @@
+using ClaudeMemoryManager;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -14,12 +16,17 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-var history = new List<string>();
+var apiKey = builder.Configuration["Anthropic:ApiKey"] 
+             ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
+             ?? throw new InvalidOperationException("Anthropic API key is not configured.");
 
-app.MapPost("/api/message", IResult (Message m) =>
+var claudeConversationManager = new ClaudeConversationManager(apiKey);
+
+app.MapPost("/api/message", async Task<IResult> (Message m) =>
     {
         Console.WriteLine($"Received message: {m.Text}");
-        return TypedResults.Ok(new MessageResponse { Answer = m.Text });
+        var answer = await claudeConversationManager.SendMessageAsync(m.Text);
+        return TypedResults.Ok(new MessageResponse { Answer = answer });
     })
     .WithName("Message");
 
