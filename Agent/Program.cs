@@ -16,11 +16,16 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-var apiKey = builder.Configuration["Anthropic:ApiKey"] 
+var apiKey = builder.Configuration["Anthropic:ApiKey"]
              ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
              ?? throw new InvalidOperationException("Anthropic API key is not configured.");
 
-var claudeConversationManager = new ClaudeConversationManager(apiKey);
+var sqliteConnectionString = "Data Source=" + (
+    builder.Configuration.GetConnectionString("CONVERSATION_DB")
+    ?? "agent-conversation.db");
+
+var claudeConversationManager = new ClaudeConversationManager(apiKey, sqliteConnectionString);
+await claudeConversationManager.InitializeAsync();
 
 app.MapPost("/api/message", async Task<IResult> (Message m) =>
     {
