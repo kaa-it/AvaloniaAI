@@ -47,9 +47,19 @@ app.MapPost("/api/message", async Task<Results<Ok<MessageResponse>, BadRequest<s
             return TypedResults.BadRequest("Message text cannot be empty.");
         }
 
-        var answer = await manager.SendMessageAsync(m.Text);
-        return TypedResults.Ok(new MessageResponse { Answer = answer });
+        var result = await manager.SendMessageAsync(m.Text);
+        return TypedResults.Ok(new MessageResponse
+        {
+            Answer = result.Answer,
+            HistoryTokens = result.HistoryTokens,
+            RequestTokens = result.RequestTokens,
+            ResponseTokens = result.ResponseTokens
+        });
     })
     .WithName("Message");
+
+app.MapGet("/api/history/size", (ClaudeConversationManager manager) => 
+    TypedResults.Ok(new { Size = manager.CalculateHistorySize() }))
+    .WithName("GetHistorySize");
 
 app.Run();

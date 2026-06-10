@@ -24,6 +24,14 @@ namespace Agent.Services
         public string Content { get; set; } = string.Empty;
     }
 
+    public class ConversationResult
+    {
+        public string Answer { get; set; } = string.Empty;
+        public int HistoryTokens { get; set; }
+        public int RequestTokens { get; set; }
+        public int ResponseTokens { get; set; }
+    }
+
     public class ClaudeConversationManager
     {
         private readonly List<ChatMessage> _history = new();
@@ -62,7 +70,7 @@ namespace Agent.Services
             }
         }
 
-        public async Task<string> SendMessageAsync(string userPrompt)
+        public async Task<ConversationResult> SendMessageAsync(string userPrompt)
         {
             await _syncLock.WaitAsync();
             try
@@ -81,17 +89,27 @@ namespace Agent.Services
                     .Skip(Math.Max(0, _history.Count - _conversationOptions.SlidingWindowSize))
                     .ToList();
 
-                string assistantResponse = await CallClaudeApiAsync(systemPrompt, slidingWindowMessages);
+                var apiResponse = await CallClaudeApiAsync(systemPrompt, slidingWindowMessages);
+                string assistantResponse = string.Concat(apiResponse.Content
+                    .Select(block => block.Value)
+                    .OfType<TextBlock>()
+                    .Select(textBlock => (object?)(textBlock.Text ?? string.Empty)));
 
                 _history.Add(new ChatMessage { Role = "assistant", Content = assistantResponse });
                 await SaveMessageAsync("assistant", assistantResponse);
                 
-                return assistantResponse;
+                return new ConversationResult
+                {
+                    Answer = assistantResponse,
+                    HistoryTokens = CalculateHistorySize(),
+                    RequestTokens = (int)(apiResponse.Usage?.InputTokens ?? 0),
+                    ResponseTokens = (int)(apiResponse.Usage?.OutputTokens ?? 0)
+                };
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error while sending message to Claude.");
-                return "Извините, произошла ошибка при обработке вашего сообщения.";
+                return new ConversationResult { Answer = "Извините, произошла ошибка при обработке вашего сообщения." };
             }
             finally
             {
@@ -121,7 +139,7 @@ namespace Agent.Services
                 new ChatMessage { Role = "user", Content = compressionPrompt } 
             };
 
-            string newSummary = await CallClaudeApiAsync("Ты — модуль архивации памяти ИИ.", compressionMessages);
+            string newSummary = await CallClaudeApiAndGetTextAsync("Ты — модуль архивации памяти ИИ.", compressionMessages);
             
             _memorySummary = newSummary;
             await UpdateSummaryAsync();
@@ -210,7 +228,7 @@ namespace Agent.Services
             await command.ExecuteNonQueryAsync();
         }
 
-        private async Task<string> CallClaudeApiAsync(string systemPrompt, List<ChatMessage> messages)
+        private async Task<Anthropic.Models.Messages.Message> CallClaudeApiAsync(string systemPrompt, List<ChatMessage> messages)
         {
             var parameters = new MessageCreateParams
             {
@@ -226,14 +244,19 @@ namespace Agent.Services
                 }).ToList(),
             };
 
-            var response = await _client.Messages.Create(parameters);
+            return await _client.Messages.Create(parameters);
+        }
+
+        private async Task<string> CallClaudeApiAndGetTextAsync(string systemPrompt, List<ChatMessage> messages)
+        {
+            var response = await CallClaudeApiAsync(systemPrompt, messages);
             return string.Concat(response.Content
                 .Select(block => block.Value)
                 .OfType<TextBlock>()
                 .Select(textBlock => textBlock.Text ?? string.Empty));
         }
 
-        private int CalculateHistorySize()
+        public int CalculateHistorySize()
         {
             return _history.Sum(m => m.Content.Length);
         }
