@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Anthropic;
+using Anthropic.Models.Messages;
+using Microsoft.Data.Sqlite;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Agent.Models;
+using Agent.Options;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
+
+namespace Agent.Services
+{
+    public class ChatMessage
+    {
+        [JsonPropertyName("role")]
+        public string Role { get; set; } = string.Empty;
+
+        [JsonPropertyName("content")]
+        public string Content { get; set; } = string.Empty;
+    }
+
+    public class ClaudeConversationManager
+    {
+        private readonly List<ChatMessage> _history = new();
+        private readonly AnthropicClient _client;
+        private readonly AnthropicOptions _anthropicOptions;
+        private readonly ConversationOptions _conversationOptions;
+        private readonly ILogger<ClaudeConversationManager> _logger;
+        private readonly SemaphoreSlim _syncLock = new(1, 1);
+        
+        private string _memorySummary = "Проект инициализирован. Предыдущих обсуждений нет.";
+
+        public ClaudeConversationManager(
+            AnthropicClient client,
+            IOptions<AnthropicOptions> anthropicOptions,
+            IOptions<ConversationOptions> conversationOptions,
+            ILogger<ClaudeConversationManager> logger)
+        {
+            _client = client;
+            _anthropicOptions = anthropicOptions.Value;
+            _conversationOptions = conversationOptions.Value;
+            _logger = logger;
+        }
+
+        public async Task InitializeAsync()
+        {
+            try
+            {
+                await EnsureDatabaseAsync();
+                await LoadStateAsync();
+                _logger.LogInformation("Conversation manager initialized.");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to initialize conversation manager.");
+                throw;
+            }
+        }
+
+        public async Task<string> SendMessageAsync(string userPrompt)
+        {
+            await _syncLock.WaitAsync();
+            try
+            {
+                _history.Add(new ChatMessage { Role = "user", Content = userPrompt });
+                await SaveMessageAsync("user", userPrompt);
+
+                if (CalculateHistorySize() > _conversationOptions.MaxContextCharacters)
+                {
+                    await CompactHistoryAsync();
+                }
+
+                string systemPrompt = $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}";
+
+                var slidingWindowMessages = _history
+                    .Skip(Math.Max(0, _history.Count - _conversationOptions.SlidingWindowSize))
+                    .ToList();
+
+                string assistantResponse = await CallClaudeApiAsync(systemPrompt, slidingWindowMessages);
+
+                _history.Add(new ChatMessage { Role = "assistant", Content = assistantResponse });
+                await SaveMessageAsync("assistant", assistantResponse);
+                
+                return assistantResponse;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error while sending message to Claude.");
+                return "Извините, произошла ошибка при обработке вашего сообщения.";
+            }
+            finally
+            {
+                _syncLock.Release();
+            }
+        }
+
+        private async Task CompactHistoryAsync()
+        {
+            _logger.LogInformation("Compacting history...");
+            int messagesToKeep = _conversationOptions.CompactionKeepMessages;
+            int messagesToCompressCount = Math.Max(0, _history.Count - messagesToKeep);
+            if (messagesToCompressCount <= 0) return;
+
+            var messagesToCompress = _history.Take(messagesToCompressCount).ToList();
+            _history.RemoveRange(0, messagesToCompressCount);
+
+            string serializeOldMessages = JsonSerializer.Serialize(messagesToCompress);
+            
+            string compressionPrompt = $"Проанализируй историю разработки и обнови текущий технический статус " +
+                                       $"(архитектуру, переменные, решенные задачи).\n" +
+                                       $"Предыдущий статус: \"{_memorySummary}\".\n" +
+                                       $"Что изменилось на основе этих сообщений: {serializeOldMessages}";
+
+            var compressionMessages = new List<ChatMessage> 
+            { 
+                new ChatMessage { Role = "user", Content = compressionPrompt } 
+            };
+
+            string newSummary = await CallClaudeApiAsync("Ты — модуль архивации памяти ИИ.", compressionMessages);
+            
+            _memorySummary = newSummary;
+            await UpdateSummaryAsync();
+            _logger.LogInformation("History compacted.");
+        }
+
+        private async Task EnsureDatabaseAsync()
+        {
+            await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
+            await connection.OpenAsync();
+
+            const string createTablesSql = 
+                """
+                CREATE TABLE IF NOT EXISTS ConversationState (
+                    Key TEXT PRIMARY KEY,
+                    Value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS ConversationHistory (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Role TEXT NOT NULL,
+                    Content TEXT NOT NULL,
+                    CreatedAtUtc TEXT NOT NULL
+                );
+                """;
+            
+            var command = connection.CreateCommand();
+            command.CommandText = createTablesSql;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private async Task LoadStateAsync()
+        {
+            _history.Clear();
+
+            await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
+            await connection.OpenAsync();
+
+            var selectSummaryCommand = connection.CreateCommand();
+            selectSummaryCommand.CommandText = "SELECT Value FROM ConversationState WHERE Key = 'MemorySummary' LIMIT 1;";
+            var summaryResult = await selectSummaryCommand.ExecuteScalarAsync();
+            if (summaryResult is string summary && !string.IsNullOrWhiteSpace(summary))
+            {
+                _memorySummary = summary;
+            }
+
+            var selectHistoryCommand = connection.CreateCommand();
+            selectHistoryCommand.CommandText = "SELECT Role, Content FROM ConversationHistory ORDER BY Id;";
+
+            await using var reader = await selectHistoryCommand.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                _history.Add(new ChatMessage
+                {
+                    Role = reader.GetString(0),
+                    Content = reader.GetString(1)
+                });
+            }
+        }
+
+        private async Task SaveMessageAsync(string role, string content)
+        {
+            await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
+            await connection.OpenAsync();
+
+            var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO ConversationHistory (Role, Content, CreatedAtUtc) VALUES ($role, $content, $createdAtUtc);";
+            command.Parameters.AddWithValue("$role", role);
+            command.Parameters.AddWithValue("$content", content);
+            command.Parameters.AddWithValue("$createdAtUtc", DateTime.UtcNow.ToString("O"));
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private async Task UpdateSummaryAsync()
+        {
+            await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
+            await connection.OpenAsync();
+
+            var command = connection.CreateCommand();
+            command.CommandText = 
+                """
+                INSERT INTO ConversationState (Key, Value)
+                VALUES ('MemorySummary', $summary)
+                ON CONFLICT(Key) DO UPDATE SET Value = excluded.Value;
+                """;
+            command.Parameters.AddWithValue("$summary", _memorySummary);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private async Task<string> CallClaudeApiAsync(string systemPrompt, List<ChatMessage> messages)
+        {
+            var parameters = new MessageCreateParams
+            {
+                Model = _anthropicOptions.DefaultModel ?? "claude-3-5-sonnet-20240620",
+                MaxTokens = 4096,
+                System = systemPrompt,
+                Messages = messages.Select(message => new MessageParam
+                {
+                    Role = message.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase)
+                        ? Role.Assistant
+                        : Role.User,
+                    Content = message.Content,
+                }).ToList(),
+            };
+
+            var response = await _client.Messages.Create(parameters);
+            return string.Concat(response.Content
+                .Select(block => block.Value)
+                .OfType<TextBlock>()
+                .Select(textBlock => textBlock.Text ?? string.Empty));
+        }
+
+        private int CalculateHistorySize()
+        {
+            return _history.Sum(m => m.Content.Length);
+        }
+    }
+}

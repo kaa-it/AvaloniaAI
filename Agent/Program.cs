@@ -1,14 +1,38 @@
-using ClaudeMemoryManager;
+using Agent.Models;
+using Agent.Options;
+using Agent.Services;
+using Anthropic;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+// Configuration
+builder.Services.Configure<AnthropicOptions>(builder.Configuration.GetSection(AnthropicOptions.Anthropic));
+builder.Services.Configure<ConversationOptions>(builder.Configuration.GetSection(ConversationOptions.Conversation));
+
+// Services
 builder.Services.AddOpenApi();
+builder.Services.AddSingleton<AnthropicClient>(sp => 
+{
+    var options = builder.Configuration.GetSection(AnthropicOptions.Anthropic).Get<AnthropicOptions>();
+    var apiKey = options?.ApiKey 
+                 ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") 
+                 ?? throw new InvalidOperationException("Anthropic API key is not configured.");
+    return new AnthropicClient { ApiKey = apiKey };
+});
+
+builder.Services.AddSingleton<ClaudeConversationManager>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// Initialization
+using (var scope = app.Services.CreateScope())
+{
+    var conversationManager = scope.ServiceProvider.GetRequiredService<ClaudeConversationManager>();
+    await conversationManager.InitializeAsync();
+}
+
+// Pipeline
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -16,21 +40,14 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-var apiKey = builder.Configuration["Anthropic:ApiKey"]
-             ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
-             ?? throw new InvalidOperationException("Anthropic API key is not configured.");
-
-var sqliteConnectionString = "Data Source=" + (
-    builder.Configuration.GetConnectionString("CONVERSATION_DB")
-    ?? "agent-conversation.db");
-
-var claudeConversationManager = new ClaudeConversationManager(apiKey, sqliteConnectionString);
-await claudeConversationManager.InitializeAsync();
-
-app.MapPost("/api/message", async Task<IResult> (Message m) =>
+app.MapPost("/api/message", async Task<Results<Ok<MessageResponse>, BadRequest<string>>> (Message m, ClaudeConversationManager manager) =>
     {
-        Console.WriteLine($"Received message: {m.Text}");
-        var answer = await claudeConversationManager.SendMessageAsync(m.Text);
+        if (string.IsNullOrWhiteSpace(m.Text))
+        {
+            return TypedResults.BadRequest("Message text cannot be empty.");
+        }
+
+        var answer = await manager.SendMessageAsync(m.Text);
         return TypedResults.Ok(new MessageResponse { Answer = answer });
     })
     .WithName("Message");

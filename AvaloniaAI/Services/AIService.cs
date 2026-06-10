@@ -1,13 +1,8 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Anthropic;
-using Anthropic.Models.Messages;
 
 namespace AvaloniaAI.Services;
 
@@ -17,15 +12,30 @@ public sealed class AiService
 
     public async Task<string> SendRequestAsync(string request, CancellationToken cancellationToken = default)
     {
-        var response = await AgentHttpClient.PostAsJsonAsync(
-            "http://localhost:5246/api/message",
-            new { text = request },
-            cancellationToken);
+        try
+        {
+            var response = await AgentHttpClient.PostAsJsonAsync(
+                "http://localhost:5000/api/message",
+                new { text = request },
+                cancellationToken);
 
-        response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = await response.Content.ReadAsStringAsync(cancellationToken);
+                return $"Error: {response.StatusCode}. {error}";
+            }
 
-        var messageResponse = await response.Content.ReadFromJsonAsync<AgentMessageResponse>(cancellationToken);
-        return messageResponse?.Answer ?? string.Empty;
+            var messageResponse = await response.Content.ReadFromJsonAsync<AgentMessageResponse>(cancellationToken);
+            return messageResponse?.Answer ?? string.Empty;
+        }
+        catch (HttpRequestException ex)
+        {
+            return $"Connection error: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            return $"Unexpected error: {ex.Message}";
+        }
     }
 
     private sealed class AgentMessageResponse
