@@ -1,17 +1,10 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Anthropic;
 using Anthropic.Models.Messages;
 using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Agent.Models;
 using Agent.Options;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Logging;
 
 namespace Agent.Services
 {
@@ -32,28 +25,18 @@ namespace Agent.Services
         public int ResponseTokens { get; set; }
     }
 
-    public class ClaudeConversationManager
+    public class ClaudeConversationManager(
+        AnthropicClient client,
+        IOptions<AnthropicOptions> anthropicOptions,
+        IOptions<ConversationOptions> conversationOptions,
+        ILogger<ClaudeConversationManager> logger)
     {
         private readonly List<ChatMessage> _history = new();
-        private readonly AnthropicClient _client;
-        private readonly AnthropicOptions _anthropicOptions;
-        private readonly ConversationOptions _conversationOptions;
-        private readonly ILogger<ClaudeConversationManager> _logger;
+        private readonly AnthropicOptions _anthropicOptions = anthropicOptions.Value;
+        private readonly ConversationOptions _conversationOptions = conversationOptions.Value;
         private readonly SemaphoreSlim _syncLock = new(1, 1);
         
         private string _memorySummary = "Проект инициализирован. Предыдущих обсуждений нет.";
-
-        public ClaudeConversationManager(
-            AnthropicClient client,
-            IOptions<AnthropicOptions> anthropicOptions,
-            IOptions<ConversationOptions> conversationOptions,
-            ILogger<ClaudeConversationManager> logger)
-        {
-            _client = client;
-            _anthropicOptions = anthropicOptions.Value;
-            _conversationOptions = conversationOptions.Value;
-            _logger = logger;
-        }
 
         public async Task InitializeAsync()
         {
@@ -61,11 +44,11 @@ namespace Agent.Services
             {
                 await EnsureDatabaseAsync();
                 await LoadStateAsync();
-                _logger.LogInformation("Conversation manager initialized.");
+                logger.LogInformation("Conversation manager initialized.");
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to initialize conversation manager.");
+                logger.LogError(ex, "Failed to initialize conversation manager.");
                 throw;
             }
         }
@@ -108,7 +91,7 @@ namespace Agent.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error while sending message to Claude.");
+                logger.LogError(ex, "Error while sending message to Claude.");
                 return new ConversationResult { Answer = "Извините, произошла ошибка при обработке вашего сообщения." };
             }
             finally
@@ -119,13 +102,14 @@ namespace Agent.Services
 
         private async Task CompactHistoryAsync()
         {
-            _logger.LogInformation("Compacting history...");
+            logger.LogInformation("Compacting history...");
             int messagesToKeep = _conversationOptions.CompactionKeepMessages;
             int messagesToCompressCount = Math.Max(0, _history.Count - messagesToKeep);
             if (messagesToCompressCount <= 0) return;
 
             var messagesToCompress = _history.Take(messagesToCompressCount).ToList();
             _history.RemoveRange(0, messagesToCompressCount);
+            await DeleteOldestMessagesAsync(messagesToCompressCount);
 
             string serializeOldMessages = JsonSerializer.Serialize(messagesToCompress);
             
@@ -143,7 +127,29 @@ namespace Agent.Services
             
             _memorySummary = newSummary;
             await UpdateSummaryAsync();
-            _logger.LogInformation("History compacted.");
+            logger.LogInformation("History compacted.");
+        }
+
+        private async Task DeleteOldestMessagesAsync(int count)
+        {
+            if (count <= 0) return;
+
+            await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
+            await connection.OpenAsync();
+
+            var command = connection.CreateCommand();
+            command.CommandText =
+                """
+                DELETE FROM ConversationHistory
+                WHERE Id IN (
+                    SELECT Id
+                    FROM ConversationHistory
+                    ORDER BY Id
+                    LIMIT $count
+                );
+                """;
+            command.Parameters.AddWithValue("$count", count);
+            await command.ExecuteNonQueryAsync();
         }
 
         private async Task EnsureDatabaseAsync()
@@ -244,7 +250,7 @@ namespace Agent.Services
                 }).ToList(),
             };
 
-            return await _client.Messages.Create(parameters);
+            return await client.Messages.Create(parameters);
         }
 
         private async Task<string> CallClaudeApiAndGetTextAsync(string systemPrompt, List<ChatMessage> messages)
