@@ -32,6 +32,7 @@ namespace Agent.Services
         ILogger<ClaudeConversationManager> logger)
     {
         private readonly List<ChatMessage> _history = new();
+        private readonly Dictionary<string, string> _stickyFacts = new(StringComparer.OrdinalIgnoreCase);
         private readonly AnthropicOptions _anthropicOptions = anthropicOptions.Value;
         private readonly ConversationOptions _conversationOptions = conversationOptions.Value;
         private readonly SemaphoreSlim _syncLock = new(1, 1);
@@ -66,13 +67,27 @@ namespace Agent.Services
                     await CompactHistoryAsync();
                 }
 
-                string systemPrompt = $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}";
+                bool useStickyFacts = IsStickyFactsStrategy();
+                string stickyFactsText = _stickyFacts.Count == 0
+                    ? "(пока нет зафиксированных фактов)"
+                    : string.Join('\n', _stickyFacts.Select(pair => $"- {pair.Key}: {pair.Value}"));
 
-                var slidingWindowMessages = _history
-                    .Skip(Math.Max(0, _history.Count - _conversationOptions.SlidingWindowSize))
-                    .ToList();
+                // string systemPrompt = useStickyFacts
+                //     ? $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}\n\n" +
+                //       $"Sticky facts (ключ-значение, приоритетные факты проекта):\n{stickyFactsText}"
+                //     : $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}";
+                
+                string systemPrompt = useStickyFacts
+                    ? $"Sticky facts (ключ-значение, приоритетные факты проекта):\n{stickyFactsText}"
+                    : _memorySummary; // Сейчас не меняется в соответствии с заданием
 
-                var apiResponse = await CallClaudeApiAsync(systemPrompt, slidingWindowMessages);
+                var requestMessages = useStickyFacts
+                    ? _history.ToList()
+                    : _history
+                        .Skip(Math.Max(0, _history.Count - _conversationOptions.SlidingWindowSize))
+                        .ToList();
+
+                var apiResponse = await CallClaudeApiAsync(systemPrompt, requestMessages);
                 string assistantResponse = string.Concat(apiResponse.Content
                     .Select(block => block.Value)
                     .OfType<TextBlock>()
@@ -110,6 +125,11 @@ namespace Agent.Services
             var messagesToCompress = _history.Take(messagesToCompressCount).ToList();
             _history.RemoveRange(0, messagesToCompressCount);
             await DeleteOldestMessagesAsync(messagesToCompressCount);
+            
+            if (IsStickyFactsStrategy())
+            {
+                await UpdateStickyFactsAsync(messagesToCompress);
+            }
 
             string serializeOldMessages = JsonSerializer.Serialize(messagesToCompress);
             
@@ -179,6 +199,7 @@ namespace Agent.Services
         private async Task LoadStateAsync()
         {
             _history.Clear();
+            _stickyFacts.Clear();
 
             await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
             await connection.OpenAsync();
@@ -189,6 +210,33 @@ namespace Agent.Services
             if (summaryResult is string summary && !string.IsNullOrWhiteSpace(summary))
             {
                 _memorySummary = summary;
+            }
+
+            var selectFactsCommand = connection.CreateCommand();
+            selectFactsCommand.CommandText = "SELECT Value FROM ConversationState WHERE Key = 'StickyFactsJson' LIMIT 1;";
+            var factsResult = await selectFactsCommand.ExecuteScalarAsync();
+            if (factsResult is string factsJson && !string.IsNullOrWhiteSpace(factsJson))
+            {
+                try
+                {
+                    var facts = JsonSerializer.Deserialize<Dictionary<string, string>>(factsJson);
+                    if (facts is not null)
+                    {
+                        foreach (var fact in facts)
+                        {
+                            if (string.IsNullOrWhiteSpace(fact.Key) || string.IsNullOrWhiteSpace(fact.Value))
+                            {
+                                continue;
+                            }
+
+                            _stickyFacts[fact.Key.Trim()] = fact.Value.Trim();
+                        }
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    logger.LogWarning(ex, "Failed to deserialize sticky facts state. It will be rebuilt from next compaction.");
+                }
             }
 
             var selectHistoryCommand = connection.CreateCommand();
@@ -231,6 +279,82 @@ namespace Agent.Services
                 ON CONFLICT(Key) DO UPDATE SET Value = excluded.Value;
                 """;
             command.Parameters.AddWithValue("$summary", _memorySummary);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private bool IsStickyFactsStrategy()
+        {
+            return string.Equals(
+                _conversationOptions.HistoryStrategy,
+                ConversationOptions.StrategyStickyFacts,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task UpdateStickyFactsAsync(List<ChatMessage> messagesToCompress)
+        {
+            if (messagesToCompress.Count == 0)
+            {
+                return;
+            }
+
+            string serializedMessages = JsonSerializer.Serialize(messagesToCompress);
+            string currentFactsJson = JsonSerializer.Serialize(_stickyFacts);
+            string factExtractionPrompt =
+                "Извлеки только устойчивые факты проекта в формате JSON-объекта key-value без markdown и пояснений. " +
+                "Ключ — короткое имя факта (до 5 слов), значение — конкретная актуальная формулировка. " +
+                "Исключай временные и спорные детали. " +
+                $"Текущие факты: {currentFactsJson}. " +
+                $"Новые сообщения: {serializedMessages}.";
+
+            string extractedFactsJson = await CallClaudeApiAndGetTextAsync(
+                "Ты — модуль извлечения sticky facts для памяти ИИ.",
+                [new ChatMessage { Role = "user", Content = factExtractionPrompt }]);
+
+            try
+            {
+                var extractedFacts = JsonSerializer.Deserialize<Dictionary<string, string>>(extractedFactsJson);
+                if (extractedFacts is null)
+                {
+                    return;
+                }
+
+                foreach (var fact in extractedFacts)
+                {
+                    if (string.IsNullOrWhiteSpace(fact.Key) || string.IsNullOrWhiteSpace(fact.Value))
+                    {
+                        continue;
+                    }
+
+                    _stickyFacts[fact.Key.Trim()] = fact.Value.Trim();
+                }
+
+                while (_stickyFacts.Count > _conversationOptions.StickyFactsLimit)
+                {
+                    string oldestKey = _stickyFacts.Keys.First();
+                    _stickyFacts.Remove(oldestKey);
+                }
+
+                await UpdateStickyFactsStateAsync();
+            }
+            catch (JsonException ex)
+            {
+                logger.LogWarning(ex, "Failed to parse sticky facts payload from model response.");
+            }
+        }
+
+        private async Task UpdateStickyFactsStateAsync()
+        {
+            await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
+            await connection.OpenAsync();
+
+            var command = connection.CreateCommand();
+            command.CommandText =
+                """
+                INSERT INTO ConversationState (Key, Value)
+                VALUES ('StickyFactsJson', $factsJson)
+                ON CONFLICT(Key) DO UPDATE SET Value = excluded.Value;
+                """;
+            command.Parameters.AddWithValue("$factsJson", JsonSerializer.Serialize(_stickyFacts));
             await command.ExecuteNonQueryAsync();
         }
 

@@ -11,9 +11,13 @@ public class AnthropicOptions
 public class ConversationOptions
 {
     public const string Conversation = "Conversation";
+    public const string StrategySlidingWindow = "SlidingWindow";
+    public const string StrategyStickyFacts = "StickyFacts";
 
     public string ConnectionString { get; set; } = "Data Source=agent-conversation.db";
     public int MaxContextCharacters { get; set; } = 400000;
+    public string HistoryStrategy { get; set; } = StrategySlidingWindow;
     public int SlidingWindowSize { get; set; } = 10;
+    public int StickyFactsLimit { get; set; } = 20;
     public int CompactionKeepMessages { get; set; } = 6;
 }
