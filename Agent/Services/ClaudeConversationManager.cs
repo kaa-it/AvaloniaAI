@@ -72,15 +72,11 @@ namespace Agent.Services
                     ? "(пока нет зафиксированных фактов)"
                     : string.Join('\n', _stickyFacts.Select(pair => $"- {pair.Key}: {pair.Value}"));
 
-                // string systemPrompt = useStickyFacts
-                //     ? $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}\n\n" +
-                //       $"Sticky facts (ключ-значение, приоритетные факты проекта):\n{stickyFactsText}"
-                //     : $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}";
-                
                 string systemPrompt = useStickyFacts
-                    ? $"Sticky facts (ключ-значение, приоритетные факты проекта):\n{stickyFactsText}"
-                    : _memorySummary; // Сейчас не меняется в соответствии с заданием
-
+                    ? $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}\n\n" +
+                      $"Sticky facts (ключ-значение, приоритетные факты проекта):\n{stickyFactsText}"
+                    : $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}";
+                
                 var requestMessages = useStickyFacts
                     ? _history.ToList()
                     : _history
