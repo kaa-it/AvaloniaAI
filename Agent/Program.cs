@@ -22,6 +22,7 @@ builder.Services.AddSingleton<AnthropicClient>(sp =>
 });
 
 builder.Services.AddSingleton<ClaudeConversationManager>();
+builder.Services.AddSingleton<Agent.Services.Agent>();
 
 var app = builder.Build();
 
@@ -40,20 +41,18 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.MapPost("/api/message", async Task<Results<Ok<MessageResponse>, BadRequest<string>>> (Message m, ClaudeConversationManager manager) =>
+app.MapPost("/api/message", async Task<Results<Ok<MessageResponse>, BadRequest<string>>> (Message m, Agent.Services.Agent agent) =>
     {
         if (string.IsNullOrWhiteSpace(m.Text))
         {
             return TypedResults.BadRequest("Message text cannot be empty.");
         }
 
-        var result = await manager.SendMessageAsync(m.Text);
+        var result = await agent.ProcessMessageAsync(m.Text);
+        Console.WriteLine(result);
         return TypedResults.Ok(new MessageResponse
         {
-            Answer = result.Answer,
-            HistoryTokens = result.HistoryTokens,
-            RequestTokens = result.RequestTokens,
-            ResponseTokens = result.ResponseTokens
+            Answer = result,
         });
     })
     .WithName("Message");

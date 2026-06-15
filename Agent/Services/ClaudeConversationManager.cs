@@ -17,14 +17,6 @@ namespace Agent.Services
         public string Content { get; set; } = string.Empty;
     }
 
-    public class ConversationResult
-    {
-        public string Answer { get; set; } = string.Empty;
-        public int HistoryTokens { get; set; }
-        public int RequestTokens { get; set; }
-        public int ResponseTokens { get; set; }
-    }
-
     public class ClaudeConversationManager(
         AnthropicClient client,
         IOptions<AnthropicOptions> anthropicOptions,
@@ -54,7 +46,7 @@ namespace Agent.Services
             }
         }
 
-        public async Task<ConversationResult> SendMessageAsync(string userPrompt)
+        public async Task<string> SendMessageAsync(string userPrompt)
         {
             await _syncLock.WaitAsync();
             try
@@ -84,26 +76,20 @@ namespace Agent.Services
                         .ToList();
 
                 var apiResponse = await CallClaudeApiAsync(systemPrompt, requestMessages);
-                string assistantResponse = string.Concat(apiResponse.Content
+                var assistantResponse = string.Concat(apiResponse.Content
                     .Select(block => block.Value)
                     .OfType<TextBlock>()
                     .Select(textBlock => (object?)(textBlock.Text ?? string.Empty)));
 
                 _history.Add(new ChatMessage { Role = "assistant", Content = assistantResponse });
                 await SaveMessageAsync("assistant", assistantResponse);
-                
-                return new ConversationResult
-                {
-                    Answer = assistantResponse,
-                    HistoryTokens = CalculateHistorySize(),
-                    RequestTokens = (int)(apiResponse.Usage?.InputTokens ?? 0),
-                    ResponseTokens = (int)(apiResponse.Usage?.OutputTokens ?? 0)
-                };
+
+                return assistantResponse;
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error while sending message to Claude.");
-                return new ConversationResult { Answer = "Извините, произошла ошибка при обработке вашего сообщения." };
+                throw;
             }
             finally
             {

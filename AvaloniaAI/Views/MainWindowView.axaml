@@ -12,40 +12,39 @@
     <Design.DataContext>
         <!-- This only sets the DataContext for the previewer in an IDE,
              to set the actual DataContext for runtime, set the DataContext property in code (look at App.axaml.cs) -->
-        <vm:MainWindowViewModel/>
+        <vm:MainWindowViewModel />
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto, *"
+    <Grid RowDefinitions="Auto,Auto,Auto, *"
           Margin="24"
           RowSpacing="12">
-        <TextBlock Grid.Row="0" Text="{Binding Path=History}"/>
-        <TextBox Grid.Row="1"
+        <TextBox Grid.Row="0"
                  Text="{Binding RequestText}"
                  Watermark="Введите запрос"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
                  MinHeight="120"
                  MaxHeight="120"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-        
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10">
             <Button Content="Отправить"
                     Command="{Binding SendCommand}"
-                    HorizontalAlignment="Left"/>
+                    HorizontalAlignment="Left" />
         </StackPanel>
 
-        <ProgressBar Grid.Row="3"
+        <ProgressBar Grid.Row="2"
                      IsIndeterminate="True"
                      IsVisible="{Binding IsLoading}"
-                     Height="6"/>
+                     Height="6" />
 
-        <TextBox Grid.Row="4"
+        <TextBox Grid.Row="3"
                  Text="{Binding ResponseText}"
                  IsReadOnly="True"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
                  IsVisible="{Binding !IsLoading}"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
     </Grid>
 
 </Window>

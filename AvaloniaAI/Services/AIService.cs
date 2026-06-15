@@ -44,35 +44,11 @@ public sealed class AiService
         }
     }
 
-    public async Task<int> GetHistorySizeAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var response = await AgentHttpClient.GetAsync("http://localhost:5000/api/history/size", cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                return -1;
-            }
-
-            var sizeResponse = await response.Content.ReadFromJsonAsync<HistorySizeResponse>(cancellationToken);
-            return sizeResponse?.Size ?? -1;
-        }
-        catch
-        {
-            return -1;
-        }
-    }
-
     private sealed class AgentMessageResponse
     {
         public string Answer { get; set; } = string.Empty;
         public int HistoryTokens { get; set; }
         public int RequestTokens { get; set; }
         public int ResponseTokens { get; set; }
-    }
-
-    private sealed class HistorySizeResponse
-    {
-        public int Size { get; set; }
     }
 }
