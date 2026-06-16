@@ -46,7 +46,7 @@ namespace Agent.Services
             }
         }
 
-        public async Task<string> SendMessageAsync(string userPrompt)
+        public async Task<string> SendMessageAsync(string userPrompt, bool isPlanning)
         {
             await _syncLock.WaitAsync();
             try
@@ -75,7 +75,7 @@ namespace Agent.Services
                         .Skip(Math.Max(0, _history.Count - _conversationOptions.SlidingWindowSize))
                         .ToList();
 
-                var apiResponse = await CallClaudeApiAsync(systemPrompt, requestMessages);
+                var apiResponse = await CallClaudeApiAsync(systemPrompt, requestMessages, isPlanning);
                 var assistantResponse = string.Concat(apiResponse.Content
                     .Select(block => block.Value)
                     .OfType<TextBlock>()
@@ -340,7 +340,7 @@ namespace Agent.Services
             await command.ExecuteNonQueryAsync();
         }
 
-        private async Task<Anthropic.Models.Messages.Message> CallClaudeApiAsync(string systemPrompt, List<ChatMessage> messages)
+        private async Task<Anthropic.Models.Messages.Message> CallClaudeApiAsync(string systemPrompt, List<ChatMessage> messages, bool isPlanning = false)
         {
             var parameters = new MessageCreateParams
             {
@@ -354,6 +354,50 @@ namespace Agent.Services
                         : Role.User,
                     Content = message.Content,
                 }).ToList(),
+                OutputConfig = isPlanning ? new OutputConfig 
+                {
+                    Format = new JsonOutputFormat
+                    {
+                        Schema = new Dictionary<string, JsonElement>
+                        {
+                            ["type"] = JsonSerializer.SerializeToElement("object"),
+                            ["properties"] = JsonSerializer.SerializeToElement(new
+                                {
+                                    stages = new
+                                    {
+                                        type = "array",
+                                        description = "List of stages in the plan",
+                                        items = new
+                                        {
+                                            type = "object",
+                                            properties = new
+                                            {
+                                                name = new
+                                                {
+                                                  type = "string",
+                                                  description = "Stage name"
+                                                },
+                                                steps = new
+                                                {
+                                                    type = "array",
+                                                    description = "List of steps in the stage",
+                                                    items = new
+                                                    {
+                                                        type = "string",
+                                                        description = "Step description"
+                                                    }
+                                                },
+                                            },
+                                            additionalProperties = false
+                                        }
+                                    }
+                                }
+                            ),
+                            ["required"] = JsonSerializer.SerializeToElement(new[] { "stages" }),
+                            ["additionalProperties"] = JsonSerializer.SerializeToElement(false)
+                        }
+                    }
+                } : null,
             };
 
             return await client.Messages.Create(parameters);
