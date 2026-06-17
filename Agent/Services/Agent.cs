@@ -5,6 +5,7 @@ namespace Agent.Services;
 
 internal enum TaskState
 {
+    Start,
     Planning,
     Execution,
     Validation,
@@ -12,27 +13,22 @@ internal enum TaskState
 }
 
 internal record TaskContext(
-    string task,
     TaskState state,
     int step,
     int total,
-    List<string> plan,
-    List<string> done,
-    string current
+    int currentStage
 );
 
 record Stage
 {
-    [JsonPropertyName( "name")]
-    public string Name { get; init; }
-    
-    [JsonPropertyName( "steps")]
-    public string[] Steps { get; init; }
+    [JsonPropertyName("name")] public string Name { get; init; }
+
+    [JsonPropertyName("steps")] public string[] Steps { get; init; }
 
     public override string ToString()
     {
-        var text = "";
-        
+        var text = string.Empty;
+
         for (var i = 0; i < Steps.Length; i++)
         {
             text += $"{i + 1}. {Steps[i]}\n";
@@ -40,16 +36,27 @@ record Stage
 
         return text == "" ? "Нет шагов" : text;
     }
+    
+    public string DoneString(int currentStep)
+    {
+        var text = string.Empty;
+        
+        for (var i = 0; i < currentStep - 1; i++)
+        {
+            text += $"{i + 1}. {Steps[i]}\n";
+        }
+        
+        return text;
+    }
 }
 
-record PlanResponse
+record Plan
 {
-    [JsonPropertyName( "stages")]
-    public Stage[] Stages { get; init; }
+    [JsonPropertyName("stages")] public Stage[] Stages { get; init; }
 
     public override string ToString()
     {
-        var text = "";
+        var text = string.Empty;
 
         for (var i = 0; i < Stages.Length; i++)
         {
@@ -58,20 +65,48 @@ record PlanResponse
 
         return text;
     }
+
+    public string DoneString(int currentStage, int currentStep)
+    {
+        if (Stages.Length == 0 || currentStage == 1 && currentStep == 1)
+        {
+            return string.Empty;
+        }
+
+        var stage = currentStage == 1 ? currentStage - 1 : currentStage;
+        var step = currentStage == 1 ? Stages[stage - 1].Steps.Length : currentStep;
+
+        var text = string.Empty;
+        
+        for (var i = 0; i < stage; i++)
+        {
+            text += $"Этап {i + 1}. {Stages[i].Name}\nШаги:\n{Stages[i].DoneString(step)}\n";
+        }
+
+        return text;
+    }
 }
 
 internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agent> logger)
 {
+    private readonly Dictionary<TaskState, List<TaskState>> _transitions = new()
+    {
+        { TaskState.Start, [ TaskState.Planning ] },
+        { TaskState.Planning, [ TaskState.Execution ] },
+        { TaskState.Execution, [ TaskState.Validation, TaskState.Planning ] },
+        { TaskState.Validation, [TaskState.Done, TaskState.Execution] },
+        { TaskState.Done, [ TaskState.Planning ] } // Для следующей задачи
+    };
+
     private TaskContext _context = new(
-        "",
         TaskState.Planning,
         1,
         1,
-        ["Составить план"],
-        [],
-        "Составить план");
+        1);
 
     private bool IsPlanning => _context.state == TaskState.Planning;
+
+    private Plan? _plan;
 
     private string LoadProfile()
     {
@@ -90,35 +125,85 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
     private string BuildPrompt(string profile, string message, bool isPlanning) =>
         $"""
          [STATE] {_context.state}, step {_context.step}/{_context.total}
-         [CURRENT] {_context.current}
-         [PLAN] {string.Join(",", _context.plan)}
-         [DONE] {string.Join(",", _context.done)}
+         [CURRENT] {(_context.state == TaskState.Execution ? _plan!.Stages[_context.currentStage - 1].Name : string.Empty)}
+         [PLAN] {(_context.state == TaskState.Execution ? _plan!.ToString() : string.Empty)}
+         [DONE] {(_context.state == TaskState.Execution ? _plan!.DoneString(_context.currentStage, _context.step) : string.Empty)}
          [PROFILE] {profile}
          [QUERY] {message}
-         
+
          Rules:
          - Работай только в рамках current step
          - Не перепрыгивай этапы
          - Если step завершён - верни next step
          """ + (isPlanning ? "Разбей план на этапы, а каждый этап на шаги" : "");
-  
-    
+
+
     public async Task<string> ProcessMessageAsync(string message)
     {
+        GoAhead(message);
+        
         var profile = LoadProfile();
         var prompt = BuildPrompt(profile, message, IsPlanning);
         var response = await conversationManager.SendMessageAsync(prompt, IsPlanning);
-
+        
         if (IsPlanning)
         {
-            return LoadPlan(response).ToString();
+            _plan = LoadPlan(response);
+            return _plan.ToString();
         }
         
+        // TODO: Validate response
+        
+        DoneIfNeeded();
+
         return response;
     }
 
-    private PlanResponse LoadPlan(string message)
+    private Plan LoadPlan(string message)
     {
-       return JsonSerializer.Deserialize<PlanResponse>(message)!;
+        return JsonSerializer.Deserialize<Plan>(message)!;
+    }
+
+    private TaskContext NextStage(TaskContext ctx, TaskState target)
+    {
+        var allowed = _transitions[ctx.state];
+        return !allowed.Contains(target)
+            ? throw new InvalidOperationException($"Invalid transition from {ctx.state} to {target}")
+            : ctx with { state = target };
+    }
+
+    private void GoAhead(string message)
+    {
+        switch (_context.state)
+        {
+            case TaskState.Start or TaskState.Done:
+                _context = NextStage(_context, TaskState.Planning);
+                return;
+            case TaskState.Planning when message.ToLower().Contains("продолжай"):
+                _context = NextStage(_context, TaskState.Execution);
+                return;
+            case TaskState.Execution when message.ToLower().Contains("продолжай"):
+                ContinuePlan();
+                return;
+        }
+    }
+    
+    private void ContinuePlan()
+    {
+        if (_context.step < _context.total)
+        {
+            _context = _context with { step = _context.step + 1 };
+            return;
+        }
+        
+        _context = _context with { currentStage = _context.currentStage + 1, step = 1 };
+    }
+
+    private void DoneIfNeeded()
+    {
+        if (_context.currentStage == _plan.Stages.Length && _context.step == _plan.Stages.Last().Steps.Length)
+        {
+            _context = NextStage(_context, TaskState.Done);
+        }
     }
 }
