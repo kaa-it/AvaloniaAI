@@ -68,13 +68,13 @@ record Plan
 
     public string DoneString(int currentStage, int currentStep)
     {
-        if (Stages.Length == 0 || currentStage == 1 && currentStep == 1)
+        if (Stages.Length == 0 || (currentStage == 1 && currentStep == 1))
         {
             return string.Empty;
         }
 
-        var stage = currentStage == 1 ? currentStage - 1 : currentStage;
-        var step = currentStage == 1 ? Stages[stage - 1].Steps.Length : currentStep;
+        var stage = currentStep == 1 ? currentStage - 1 : currentStage;
+        var step = currentStep == 1 ? Stages[stage - 1].Steps.Length : currentStep;
 
         var text = string.Empty;
         
@@ -93,7 +93,7 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
     {
         { TaskState.Start, [ TaskState.Planning ] },
         { TaskState.Planning, [ TaskState.Execution ] },
-        { TaskState.Execution, [ TaskState.Validation, TaskState.Planning ] },
+        { TaskState.Execution, [ TaskState.Validation, TaskState.Planning, TaskState.Done ] },
         { TaskState.Validation, [TaskState.Done, TaskState.Execution] },
         { TaskState.Done, [ TaskState.Planning ] } // Для следующей задачи
     };
@@ -133,7 +133,7 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
 
          Rules:
          - Работай только в рамках current step
-         - Не перепрыгивай этапы
+         - Не перепрыгивай этапы и шаги
          - Если step завершён - верни next step
          """ + (isPlanning ? "Разбей план на этапы, а каждый этап на шаги" : "");
 
@@ -180,12 +180,18 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
                 _context = NextStage(_context, TaskState.Planning);
                 return;
             case TaskState.Planning when message.ToLower().Contains("продолжай"):
-                _context = NextStage(_context, TaskState.Execution);
+                StartPlan();
                 return;
             case TaskState.Execution when message.ToLower().Contains("продолжай"):
                 ContinuePlan();
                 return;
         }
+    }
+
+    private void StartPlan()
+    {
+        _context = _context with { currentStage = 1, step = 1, total = _plan.Stages.First().Steps.Length };
+        _context = NextStage(_context, TaskState.Execution);
     }
     
     private void ContinuePlan()
@@ -196,7 +202,7 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
             return;
         }
         
-        _context = _context with { currentStage = _context.currentStage + 1, step = 1 };
+        _context = _context with { currentStage = _context.currentStage + 1, step = 1, total = _plan.Stages[_context.currentStage].Steps.Length };
     }
 
     private void DoneIfNeeded()

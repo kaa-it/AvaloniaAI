@@ -17,7 +17,7 @@ public sealed class AiService
         try
         {
             var response = await AgentHttpClient.PostAsJsonAsync(
-                "http://localhost:5000/api/message",
+                "http://localhost:5333/api/message",
                 new { text = request },
                 cancellationToken);
 
