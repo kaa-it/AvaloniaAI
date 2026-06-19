@@ -179,7 +179,7 @@ internal class Agent
             }
             else
             {
-                _context = NextStage(_context, TaskState.Execution);
+                _context = NextStage(_context, state);
                 
                 DoneIfNeeded();
                 
