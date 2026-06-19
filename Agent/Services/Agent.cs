@@ -87,13 +87,17 @@ record Plan
     }
 }
 
-internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agent> logger)
+internal class Agent
 {
+    private readonly ClaudeConversationManager _conversationManager;
+    private readonly ILogger<Agent> _logger;
+    private readonly List<IInvariant> _invariants;
+    
     private readonly Dictionary<TaskState, List<TaskState>> _transitions = new()
     {
         { TaskState.Start, [ TaskState.Planning ] },
         { TaskState.Planning, [ TaskState.Execution ] },
-        { TaskState.Execution, [ TaskState.Validation, TaskState.Planning, TaskState.Done ] },
+        { TaskState.Execution, [ TaskState.Validation, TaskState.Planning ] },
         { TaskState.Validation, [TaskState.Done, TaskState.Execution] },
         { TaskState.Done, [ TaskState.Planning ] } // Для следующей задачи
     };
@@ -107,6 +111,13 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
     private bool IsPlanning => _context.state == TaskState.Planning;
 
     private Plan? _plan;
+    
+    public Agent(ClaudeConversationManager conversationManager, ILogger<Agent> logger)
+    {
+        _conversationManager = conversationManager;
+        _logger = logger;
+        _invariants = [ new CheckOverflow() ];
+    }
 
     private string LoadProfile()
     {
@@ -117,7 +128,7 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
         }
         catch (Exception)
         {
-            logger.LogError("Failed to load profile.md");
+            _logger.LogError("Failed to load profile.md");
             return "";
         }
     }
@@ -129,34 +140,52 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
          [PLAN] {(_context.state == TaskState.Execution ? _plan!.ToString() : string.Empty)}
          [DONE] {(_context.state == TaskState.Execution ? _plan!.DoneString(_context.currentStage, _context.step) : string.Empty)}
          [PROFILE] {profile}
+         [INVARIANTS] {string.Join(", ", _invariants.Select(invariant => invariant.Description))}
          [QUERY] {message}
 
          Rules:
          - Работай только в рамках current step
          - Не перепрыгивай этапы и шаги
          - Если step завершён - верни next step
+         - Нарушение любого инварианта запрещено
          """ + (isPlanning ? "Разбей план на этапы, а каждый этап на шаги" : "");
 
 
     public async Task<string> ProcessMessageAsync(string message)
     {
-        GoAhead(message);
+        var query = message;
         
-        var profile = LoadProfile();
-        var prompt = BuildPrompt(profile, message, IsPlanning);
-        var response = await conversationManager.SendMessageAsync(prompt, IsPlanning);
-        
-        if (IsPlanning)
+        do
         {
-            _plan = LoadPlan(response);
-            return _plan.ToString();
-        }
-        
-        // TODO: Validate response
-        
-        DoneIfNeeded();
+            GoAhead(query);
 
-        return response;
+            var profile = LoadProfile();
+            var prompt = BuildPrompt(profile, message, IsPlanning);
+            var response = await _conversationManager.SendMessageAsync(prompt, IsPlanning);
+
+            if (IsPlanning)
+            {
+                _plan = LoadPlan(response);
+                return _plan.ToString();
+            }
+
+            var state = _context.state;
+
+            if (!ValidateResponse(response))
+            {
+                _logger.LogWarning("Нарушение инварианта");
+                _context = NextStage(_context, state);
+                query = "Был нарушен инвариант. Исправь";
+            }
+            else
+            {
+                _context = NextStage(_context, TaskState.Execution);
+                
+                DoneIfNeeded();
+                
+                return response;
+            }
+        } while (true);
     }
 
     private Plan LoadPlan(string message)
@@ -211,5 +240,11 @@ internal class Agent(ClaudeConversationManager conversationManager, ILogger<Agen
         {
             _context = NextStage(_context, TaskState.Done);
         }
+    }
+    
+    private bool ValidateResponse(string message)
+    {
+        _context = NextStage(_context, TaskState.Validation);
+        return _invariants.All(invariant => invariant.Check(message));
     }
 }
