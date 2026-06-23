@@ -1,0 +1,15 @@
+{
+  "inputs": [],
+  "servers": {
+    "NormaMcpServer": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "NormaMcpServer"
+      ],
+      "env": {}
+    }
+  }
+}

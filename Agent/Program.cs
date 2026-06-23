@@ -48,6 +48,16 @@ app.MapPost("/api/message", async Task<Results<Ok<MessageResponse>, BadRequest<s
             return TypedResults.BadRequest("Message text cannot be empty.");
         }
 
+        if (m.Text.Contains("#get_ingredients"))
+        {
+            var ingredients = await new NormaMcpClient.NormaMcpClient().Ingredients();
+            Console.WriteLine(String.Join('\n', ingredients));
+            return TypedResults.Ok(new MessageResponse
+            {
+                Answer = String.Join('\n', ingredients)
+            });
+        }
+
         var result = await agent.ProcessMessageAsync(m.Text);
         Console.WriteLine(result);
         return TypedResults.Ok(new MessageResponse
