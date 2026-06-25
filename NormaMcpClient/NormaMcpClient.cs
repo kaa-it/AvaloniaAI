@@ -33,9 +33,7 @@ namespace NormaMcpClient
 
         public async Task<List<string>> Ingredients()
         {
-            await using var client = await McpClient.CreateAsync(_transport);
-
-            var allIngredients = await client.CallToolAsync(
+            var allIngredients = await _client.CallToolAsync(
                 "get_ingredients",
                 new Dictionary<string, object?>(),
                 cancellationToken: CancellationToken.None
@@ -46,9 +44,7 @@ namespace NormaMcpClient
 
         public async Task<List<string>> Orders()
         {
-            await using var client = await McpClient.CreateAsync(_transport);
-
-            var result = await client.CallToolAsync(
+            var result = await _client.CallToolAsync(
                 "get_orders",
                 new Dictionary<string, object?>(),
                 cancellationToken: CancellationToken.None
@@ -59,9 +55,7 @@ namespace NormaMcpClient
 
         public async Task<List<string>> OrdersByStatus(string status)
         {
-            await using var client = await McpClient.CreateAsync(_transport);
-
-            var result = await client.CallToolAsync(
+            var result = await _client.CallToolAsync(
                 "get_orders_by_status",
                 new Dictionary<string, object?> { ["status"] = status },
                 cancellationToken: CancellationToken.None
