@@ -6,11 +6,9 @@ namespace NormaMcpServer.Repositories;
 
 internal class IngredientsRepository : IIngredientsRepository
 {
-    private const string ConnectionString = "Data Source=ingredients.db";
-
     public async Task EnsureTableAsync(CancellationToken ct = default)
     {
-        await using var connection = new SqliteConnection(ConnectionString);
+        await using var connection = new SqliteConnection(DatabaseConfig.ConnectionString);
         await connection.OpenAsync(ct);
 
         const string sql = """
@@ -37,7 +35,7 @@ internal class IngredientsRepository : IIngredientsRepository
 
     public async Task UpsertAsync(List<Ingredient> ingredients, CancellationToken ct = default)
     {
-        await using var connection = new SqliteConnection(ConnectionString);
+        await using var connection = new SqliteConnection(DatabaseConfig.ConnectionString);
         await connection.OpenAsync(ct);
 
         var fetchedAt = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
@@ -74,7 +72,7 @@ internal class IngredientsRepository : IIngredientsRepository
     {
         var ingredients = new List<Ingredient>();
 
-        await using var connection = new SqliteConnection(ConnectionString);
+        await using var connection = new SqliteConnection(DatabaseConfig.ConnectionString);
         await connection.OpenAsync(ct);
 
         const string sql = "SELECT * FROM Ingredients";
@@ -94,7 +92,7 @@ internal class IngredientsRepository : IIngredientsRepository
     {
         var ingredients = new List<Ingredient>();
 
-        await using var connection = new SqliteConnection(ConnectionString);
+        await using var connection = new SqliteConnection(DatabaseConfig.ConnectionString);
         await connection.OpenAsync(ct);
 
         const string sql = "SELECT * FROM Ingredients WHERE Type = $type";

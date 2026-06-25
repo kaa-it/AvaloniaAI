@@ -24,6 +24,13 @@ builder.Services.AddSingleton<AnthropicClient>(sp =>
 builder.Services.AddSingleton<ClaudeConversationManager>();
 builder.Services.AddSingleton<Agent.Services.Agent>();
 
+// Registration
+builder.Services.AddSingleton<AsyncLazy<NormaMcpClient.NormaMcpClient>>(provider =>
+{
+    return new AsyncLazy<NormaMcpClient.NormaMcpClient>(async () => await NormaMcpClient.NormaMcpClient.CreateAsync());
+});
+
+
 var app = builder.Build();
 
 // Initialization
@@ -50,11 +57,27 @@ app.MapPost("/api/message", async Task<Results<Ok<MessageResponse>, BadRequest<s
 
         if (m.Text.Contains("#get_ingredients"))
         {
-            var ingredients = await new NormaMcpClient.NormaMcpClient().Ingredients();
+            var lazyService = app.Services.GetRequiredService<AsyncLazy<NormaMcpClient.NormaMcpClient>>();
+            var service = await lazyService.Value; 
+            
+            var ingredients = await service.Ingredients();
             Console.WriteLine(String.Join('\n', ingredients));
             return TypedResults.Ok(new MessageResponse
             {
                 Answer = String.Join('\n', ingredients)
+            });
+        }
+        
+        if (m.Text.Contains("#get_orders"))
+        {
+            var lazyService = app.Services.GetRequiredService<AsyncLazy<NormaMcpClient.NormaMcpClient>>();
+            var service = await lazyService.Value; 
+            
+            var orders = await service.Orders();
+            Console.WriteLine(String.Join('\n', orders));
+            return TypedResults.Ok(new MessageResponse
+            {
+                Answer = String.Join('\n', orders)
             });
         }
 

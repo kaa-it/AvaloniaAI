@@ -5,13 +5,31 @@ namespace NormaMcpClient
 {
     public class NormaMcpClient
     {
-        private readonly StdioClientTransport _transport = new(
-            new()
-            {
-                Command = "dotnet",
-                Arguments = ["run", "--project", @"D:\\RiderProjects\\AvaloniaAI\NormaMcpServer"]
-            }
-        );
+        private readonly StdioClientTransport _transport;
+        private McpClient? _client { get; set; }
+        
+        private NormaMcpClient()
+        {
+            _transport = new(
+                new()
+                {
+                    Command = "dotnet",
+                    Arguments = ["run", "--project", "/Users/akruglov/RiderProjects/AvaloniaAI/NormaMcpServer"]
+                }
+            );
+        }
+        
+        private async Task InitializeAsync()
+        {
+            _client = await McpClient.CreateAsync(_transport);
+        }
+        
+        public static async Task<NormaMcpClient> CreateAsync()
+        {
+            var client = new NormaMcpClient();
+            await client.InitializeAsync();
+            return client;
+        }
 
         public async Task<List<string>> Ingredients()
         {
@@ -23,22 +41,48 @@ namespace NormaMcpClient
                 cancellationToken: CancellationToken.None
             );
 
-            return ParseIngredientsResponse(allIngredients);
+            return ParseResponse(allIngredients);
         }
 
-        private List<string> ParseIngredientsResponse(CallToolResult result)
+        public async Task<List<string>> Orders()
         {
-            List<string> ingredients = new();
+            await using var client = await McpClient.CreateAsync(_transport);
+
+            var result = await client.CallToolAsync(
+                "get_orders",
+                new Dictionary<string, object?>(),
+                cancellationToken: CancellationToken.None
+            );
+
+            return ParseResponse(result);
+        }
+
+        public async Task<List<string>> OrdersByStatus(string status)
+        {
+            await using var client = await McpClient.CreateAsync(_transport);
+
+            var result = await client.CallToolAsync(
+                "get_orders_by_status",
+                new Dictionary<string, object?> { ["status"] = status },
+                cancellationToken: CancellationToken.None
+            );
+
+            return ParseResponse(result);
+        }
+
+        private static List<string> ParseResponse(CallToolResult result)
+        {
+            List<string> texts = new();
             
             foreach (var content in result.Content)
             {
                 if (content is TextContentBlock textContent)
                 {
-                    ingredients.Add(textContent.Text);
+                    texts.Add(textContent.Text);
                 }
             }
 
-            return ingredients;
+            return texts;
         }
     }
 }
