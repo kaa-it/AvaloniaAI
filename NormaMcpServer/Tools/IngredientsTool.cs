@@ -1,21 +1,18 @@
 using System.ComponentModel;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using NormaMcpServer.Models;
+using NormaMcpServer.Repositories;
 using ModelContextProtocol.Server;
 
 namespace NormaMcpServer.Tools;
 
-/// <summary>
-/// Sample MCP tools for demonstration purposes.
-/// These tools can be invoked by MCP clients to perform various operations.
-/// </summary>
 [McpServerToolType]
 internal class IngredientsTool
 {
-    private static readonly HttpClient HttpClient = new()
-    {
-        Timeout = TimeSpan.FromSeconds(30)
-    };
+    private readonly HttpClient _httpClient;
+    private readonly IIngredientsRepository _repository;
+    private readonly ILogger<IngredientsTool> _logger;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -23,18 +20,25 @@ internal class IngredientsTool
         PropertyNameCaseInsensitive = true
     };
 
-    /// <summary>
-    /// Получает список всех ингредиентов из API Нормы (космическая бургерная).
-    /// </summary>
+    public IngredientsTool(
+        HttpClient httpClient,
+        IIngredientsRepository repository,
+        ILogger<IngredientsTool> logger)
+    {
+        _httpClient = httpClient;
+        _repository = repository;
+        _logger = logger;
+    }
+
     [McpServerTool, Description("Получает список всех доступных ингредиентов из API norma.education-services.ru. Возвращает ID, название, тип (bun/main/sauce), БЖУ, калории и цену.")]
-    public static async Task<string> GetIngredientsAsync(
+    public async Task<string> GetIngredientsAsync(
         CancellationToken cancellationToken = default)
     {
         try
         {
             const string url = "https://norma.education-services.ru/api/ingredients";
 
-            using var response = await HttpClient.GetAsync(url, cancellationToken);
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -44,6 +48,8 @@ internal class IngredientsTool
             {
                 return "Ингредиенты не найдены или API вернуло ошибку.";
             }
+
+            await SaveToDatabaseAsync(apiResponse.Data, cancellationToken);
 
             var lines = apiResponse.Data.Select(i =>
                 $"• **{i.Name}** (`{i.Id}`)\n" +
@@ -72,11 +78,8 @@ internal class IngredientsTool
         }
     }
 
-    /// <summary>
-    /// Получает ингредиенты определённого типа (bun, main, sauce).
-    /// </summary>
     [McpServerTool, Description("Фильтрует ингредиенты по типу: bun (булки), main (начинки), sauce (соусы)")]
-    public static async Task<string> GetIngredientsByTypeAsync(
+    public async Task<string> GetIngredientsByTypeAsync(
         [Description("Тип ингредиента: bun, main или sauce")] string type,
         CancellationToken cancellationToken = default)
     {
@@ -84,7 +87,7 @@ internal class IngredientsTool
         {
             const string url = "https://norma.education-services.ru/api/ingredients";
 
-            using var response = await HttpClient.GetAsync(url, cancellationToken);
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -94,6 +97,8 @@ internal class IngredientsTool
             {
                 return "Ошибка при получении данных.";
             }
+
+            await SaveToDatabaseAsync(apiResponse.Data, cancellationToken);
 
             var filtered = apiResponse.Data
                 .Where(i => i.Type.Equals(type, StringComparison.OrdinalIgnoreCase))
@@ -114,6 +119,18 @@ internal class IngredientsTool
         catch (Exception ex)
         {
             return $"Ошибка: {ex.Message}";
+        }
+    }
+
+    private async Task SaveToDatabaseAsync(List<Ingredient> ingredients, CancellationToken ct)
+    {
+        try
+        {
+            await _repository.UpsertAsync(ingredients, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save ingredients to database");
         }
     }
 }
