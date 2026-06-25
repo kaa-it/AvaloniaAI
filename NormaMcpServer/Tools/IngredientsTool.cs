@@ -34,6 +34,8 @@ internal class IngredientsTool
     public async Task<string> GetIngredientsAsync(
         CancellationToken cancellationToken = default)
     {
+        _logger.LogInformation("Requesting ingredients...");
+        
         try
         {
             const string url = "https://norma.education-services.ru/api/ingredients";

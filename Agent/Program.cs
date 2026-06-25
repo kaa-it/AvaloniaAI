@@ -55,32 +55,6 @@ app.MapPost("/api/message", async Task<Results<Ok<MessageResponse>, BadRequest<s
             return TypedResults.BadRequest("Message text cannot be empty.");
         }
 
-        if (m.Text.Contains("#get_ingredients"))
-        {
-            var lazyService = app.Services.GetRequiredService<AsyncLazy<NormaMcpClient.NormaMcpClient>>();
-            var service = await lazyService.Value; 
-            
-            var ingredients = await service.Ingredients();
-            Console.WriteLine(String.Join('\n', ingredients));
-            return TypedResults.Ok(new MessageResponse
-            {
-                Answer = String.Join('\n', ingredients)
-            });
-        }
-        
-        if (m.Text.Contains("#get_orders"))
-        {
-            var lazyService = app.Services.GetRequiredService<AsyncLazy<NormaMcpClient.NormaMcpClient>>();
-            var service = await lazyService.Value; 
-            
-            var orders = await service.Orders();
-            Console.WriteLine(String.Join('\n', orders));
-            return TypedResults.Ok(new MessageResponse
-            {
-                Answer = String.Join('\n', orders)
-            });
-        }
-
         var result = await agent.ProcessMessageAsync(m.Text);
         Console.WriteLine(result);
         return TypedResults.Ok(new MessageResponse

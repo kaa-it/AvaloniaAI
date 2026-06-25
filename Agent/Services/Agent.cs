@@ -90,6 +90,7 @@ record Plan
 internal class Agent
 {
     private readonly ClaudeConversationManager _conversationManager;
+    private readonly AsyncLazy<NormaMcpClient.NormaMcpClient> _mcpClientLazy;
     private readonly ILogger<Agent> _logger;
     private readonly List<IInvariant> _invariants;
     
@@ -112,11 +113,15 @@ internal class Agent
 
     private Plan? _plan;
     
-    public Agent(ClaudeConversationManager conversationManager, ILogger<Agent> logger)
+    public Agent(
+        ClaudeConversationManager conversationManager,
+        AsyncLazy<NormaMcpClient.NormaMcpClient> mcpClientLazy,
+        ILogger<Agent> logger)
     {
         _conversationManager = conversationManager;
+        _mcpClientLazy = mcpClientLazy;
         _logger = logger;
-        _invariants = [ new CheckOverflow() ];
+        _invariants = [  ];
     }
 
     private string LoadProfile()
@@ -161,7 +166,32 @@ internal class Agent
 
             var profile = LoadProfile();
             var prompt = BuildPrompt(profile, message, IsPlanning);
-            var response = await _conversationManager.SendMessageAsync(prompt, IsPlanning);
+
+        var mcpClient = await _mcpClientLazy.Value;
+        string response = await _conversationManager.SendMessageWithToolsAsync(
+            prompt,
+            McpToolDefinitions.GetTools(),
+            async (toolName, args) =>
+            {
+                try
+                {
+                    List<string> results = toolName switch
+                    {
+                        "get_ingredients" => await mcpClient.Ingredients(),
+                        "get_orders" => await mcpClient.Orders(),
+                        "get_orders_by_status" => await mcpClient.OrdersByStatus(
+                            args.GetValueOrDefault("status")?.ToString() ?? ""),
+                        _ => [ $"Неизвестный инструмент: {toolName}" ]
+                    };
+                    return string.Join("\n", results);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error executing tool {ToolName}", toolName);
+                    return $"Ошибка выполнения инструмента {toolName}: {ex.Message}";
+                }
+            },
+            isPlanning: IsPlanning);
 
             if (IsPlanning)
             {

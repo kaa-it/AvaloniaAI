@@ -15,6 +15,11 @@ namespace Agent.Services
 
         [JsonPropertyName("content")]
         public string Content { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public List<ContentBlockParam>? ContentBlocks { get; set; }
+
+        public bool IsToolMessage => ContentBlocks != null;
     }
 
     public class ClaudeConversationManager(
@@ -28,7 +33,7 @@ namespace Agent.Services
         private readonly AnthropicOptions _anthropicOptions = anthropicOptions.Value;
         private readonly ConversationOptions _conversationOptions = conversationOptions.Value;
         private readonly SemaphoreSlim _syncLock = new(1, 1);
-        
+
         private string _memorySummary = "Проект инициализирован. Предыдущих обсуждений нет.";
 
         public async Task InitializeAsync()
@@ -46,7 +51,38 @@ namespace Agent.Services
             }
         }
 
+        private string BuildSystemPrompt()
+        {
+            bool useStickyFacts = IsStickyFactsStrategy();
+            string stickyFactsText = _stickyFacts.Count == 0
+                ? "(пока нет зафиксированных фактов)"
+                : string.Join('\n', _stickyFacts.Select(pair => $"- {pair.Key}: {pair.Value}"));
+
+            return useStickyFacts
+                ? $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}\n\n" +
+                  $"Sticky facts (ключ-значение, приоритетные факты проекта):\n{stickyFactsText}"
+                : $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}";
+        }
+
+        private List<ChatMessage> GetRequestMessages()
+        {
+            return IsStickyFactsStrategy()
+                ? _history.ToList()
+                : _history
+                    .Skip(Math.Max(0, _history.Count - _conversationOptions.SlidingWindowSize))
+                    .ToList();
+        }
+
         public async Task<string> SendMessageAsync(string userPrompt, bool isPlanning)
+        {
+            return await SendMessageWithToolsAsync(userPrompt, null, null, isPlanning);
+        }
+
+        public async Task<string> SendMessageWithToolsAsync(
+            string userPrompt,
+            List<ToolUnion>? tools,
+            Func<string, Dictionary<string, object?>, Task<string>>? onToolCall,
+            bool isPlanning = false)
         {
             await _syncLock.WaitAsync();
             try
@@ -59,32 +95,7 @@ namespace Agent.Services
                     await CompactHistoryAsync();
                 }
 
-                bool useStickyFacts = IsStickyFactsStrategy();
-                string stickyFactsText = _stickyFacts.Count == 0
-                    ? "(пока нет зафиксированных фактов)"
-                    : string.Join('\n', _stickyFacts.Select(pair => $"- {pair.Key}: {pair.Value}"));
-
-                string systemPrompt = useStickyFacts
-                    ? $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}\n\n" +
-                      $"Sticky facts (ключ-значение, приоритетные факты проекта):\n{stickyFactsText}"
-                    : $"Ты — ведущий инженер. Контекст прошлых шагов проекта:\n{_memorySummary}";
-                
-                var requestMessages = useStickyFacts
-                    ? _history.ToList()
-                    : _history
-                        .Skip(Math.Max(0, _history.Count - _conversationOptions.SlidingWindowSize))
-                        .ToList();
-
-                var apiResponse = await CallClaudeApiAsync(systemPrompt, requestMessages, isPlanning);
-                var assistantResponse = string.Concat(apiResponse.Content
-                    .Select(block => block.Value)
-                    .OfType<TextBlock>()
-                    .Select(textBlock => (object?)(textBlock.Text ?? string.Empty)));
-
-                _history.Add(new ChatMessage { Role = "assistant", Content = assistantResponse });
-                await SaveMessageAsync("assistant", assistantResponse);
-
-                return assistantResponse;
+                return await SendMessageInternalAsync(tools, onToolCall, isPlanning);
             }
             catch (Exception ex)
             {
@@ -94,6 +105,85 @@ namespace Agent.Services
             finally
             {
                 _syncLock.Release();
+            }
+        }
+
+        private async Task<string> SendMessageInternalAsync(
+            List<ToolUnion>? tools,
+            Func<string, Dictionary<string, object?>, Task<string>>? onToolCall,
+            bool isPlanning)
+        {
+            var systemPrompt = BuildSystemPrompt();
+            var requestMessages = GetRequestMessages();
+
+            while (true)
+            {
+                var response = await CallClaudeApiAsync(systemPrompt, requestMessages, tools, isPlanning);
+
+                var toolUseBlocks = response.Content
+                    .Select(block => block.Value)
+                    .OfType<ToolUseBlock>()
+                    .ToList();
+
+                if (toolUseBlocks.Count > 0 && onToolCall != null)
+                {
+                    var assistantBlocks = new List<ContentBlockParam>();
+                    foreach (var block in response.Content)
+                    {
+                        if (block.Value is ToolUseBlock tb)
+                        {
+                            assistantBlocks.Add(new ContentBlockParam(
+                                new ToolUseBlockParam
+                                {
+                                    ID = tb.ID,
+                                    Name = tb.Name,
+                                    Input = tb.Input,
+                                    Type = JsonSerializer.SerializeToElement("tool_use")
+                                }));
+                        }
+                    }
+
+                    var assistantMsg = new ChatMessage
+                    {
+                        Role = "assistant",
+                        ContentBlocks = assistantBlocks
+                    };
+                    _history.Add(assistantMsg);
+                    requestMessages.Add(assistantMsg);
+
+                    foreach (var toolUse in toolUseBlocks)
+                    {
+                        var input = toolUse.Input.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
+                        var result = await onToolCall(toolUse.Name, input);
+
+                        var toolResultBlock = new ContentBlockParam(
+                            new ToolResultBlockParam(toolUse.ID)
+                            {
+                                Content = new ToolResultBlockParamContent(result),
+                                IsError = false
+                            });
+
+                        var toolResultMsg = new ChatMessage
+                        {
+                            Role = "user",
+                            ContentBlocks = [toolResultBlock]
+                        };
+                        _history.Add(toolResultMsg);
+                        requestMessages.Add(toolResultMsg);
+                    }
+                }
+                else
+                {
+                    var assistantResponse = string.Concat(response.Content
+                        .Select(block => block.Value)
+                        .OfType<TextBlock>()
+                        .Select(textBlock => (object?)(textBlock.Text ?? string.Empty)));
+
+                    _history.Add(new ChatMessage { Role = "assistant", Content = assistantResponse });
+                    await SaveMessageAsync("assistant", assistantResponse);
+
+                    return assistantResponse;
+                }
             }
         }
 
@@ -107,26 +197,26 @@ namespace Agent.Services
             var messagesToCompress = _history.Take(messagesToCompressCount).ToList();
             _history.RemoveRange(0, messagesToCompressCount);
             await DeleteOldestMessagesAsync(messagesToCompressCount);
-            
+
             if (IsStickyFactsStrategy())
             {
                 await UpdateStickyFactsAsync(messagesToCompress);
             }
 
-            string serializeOldMessages = JsonSerializer.Serialize(messagesToCompress);
-            
+            string serializeOldMessages = JsonSerializer.Serialize(messagesToCompress.Where(m => !m.IsToolMessage));
+
             string compressionPrompt = $"Проанализируй историю разработки и обнови текущий технический статус " +
                                        $"(архитектуру, переменные, решенные задачи).\n" +
                                        $"Предыдущий статус: \"{_memorySummary}\".\n" +
                                        $"Что изменилось на основе этих сообщений: {serializeOldMessages}";
 
-            var compressionMessages = new List<ChatMessage> 
-            { 
-                new ChatMessage { Role = "user", Content = compressionPrompt } 
+            var compressionMessages = new List<ChatMessage>
+            {
+                new ChatMessage { Role = "user", Content = compressionPrompt }
             };
 
             string newSummary = await CallClaudeApiAndGetTextAsync("Ты — модуль архивации памяти ИИ.", compressionMessages);
-            
+
             _memorySummary = newSummary;
             await UpdateSummaryAsync();
             logger.LogInformation("History compacted.");
@@ -159,7 +249,7 @@ namespace Agent.Services
             await using var connection = new SqliteConnection(_conversationOptions.ConnectionString);
             await connection.OpenAsync();
 
-            const string createTablesSql = 
+            const string createTablesSql =
                 """
                 CREATE TABLE IF NOT EXISTS ConversationState (
                     Key TEXT PRIMARY KEY,
@@ -172,7 +262,7 @@ namespace Agent.Services
                     CreatedAtUtc TEXT NOT NULL
                 );
                 """;
-            
+
             var command = connection.CreateCommand();
             command.CommandText = createTablesSql;
             await command.ExecuteNonQueryAsync();
@@ -254,7 +344,7 @@ namespace Agent.Services
             await connection.OpenAsync();
 
             var command = connection.CreateCommand();
-            command.CommandText = 
+            command.CommandText =
                 """
                 INSERT INTO ConversationState (Key, Value)
                 VALUES ('MemorySummary', $summary)
@@ -279,7 +369,7 @@ namespace Agent.Services
                 return;
             }
 
-            string serializedMessages = JsonSerializer.Serialize(messagesToCompress);
+            string serializedMessages = JsonSerializer.Serialize(messagesToCompress.Where(m => !m.IsToolMessage));
             string currentFactsJson = JsonSerializer.Serialize(_stickyFacts);
             string factExtractionPrompt =
                 "Извлеки только устойчивые факты проекта в формате JSON-объекта key-value без markdown и пояснений. " +
@@ -340,21 +430,20 @@ namespace Agent.Services
             await command.ExecuteNonQueryAsync();
         }
 
-        private async Task<Anthropic.Models.Messages.Message> CallClaudeApiAsync(string systemPrompt, List<ChatMessage> messages, bool isPlanning = false)
+        private async Task<Anthropic.Models.Messages.Message> CallClaudeApiAsync(
+            string systemPrompt,
+            List<ChatMessage> messages,
+            List<ToolUnion>? tools = null,
+            bool isPlanning = false)
         {
             var parameters = new MessageCreateParams
             {
                 Model = _anthropicOptions.DefaultModel ?? "claude-3-5-sonnet-20240620",
                 MaxTokens = 4096,
                 System = systemPrompt,
-                Messages = messages.Select(message => new MessageParam
-                {
-                    Role = message.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase)
-                        ? Role.Assistant
-                        : Role.User,
-                    Content = message.Content,
-                }).ToList(),
-                OutputConfig = isPlanning ? new OutputConfig 
+                Messages = messages.Select(BuildMessageParam).ToList(),
+                Tools = tools,
+                OutputConfig = isPlanning ? new OutputConfig
                 {
                     Format = new JsonOutputFormat
                     {
@@ -401,6 +490,28 @@ namespace Agent.Services
             };
 
             return await client.Messages.Create(parameters);
+        }
+
+        private static MessageParam BuildMessageParam(ChatMessage message)
+        {
+            var role = message.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase)
+                ? Role.Assistant
+                : Role.User;
+
+            if (message.ContentBlocks != null)
+            {
+                return new MessageParam
+                {
+                    Role = role,
+                    Content = message.ContentBlocks
+                };
+            }
+
+            return new MessageParam
+            {
+                Role = role,
+                Content = message.Content
+            };
         }
 
         private async Task<string> CallClaudeApiAndGetTextAsync(string systemPrompt, List<ChatMessage> messages)
