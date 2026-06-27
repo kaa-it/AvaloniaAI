@@ -21,6 +21,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\NormaMcpClient\NormaMcpClient.csproj" />
+      <ProjectReference Include="..\FilesMcpClient\FilesMcpClient.csproj" />
     </ItemGroup>
 
 </Project>

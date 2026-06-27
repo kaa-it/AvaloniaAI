@@ -30,6 +30,11 @@ builder.Services.AddSingleton<AsyncLazy<NormaMcpClient.NormaMcpClient>>(provider
     return new AsyncLazy<NormaMcpClient.NormaMcpClient>(async () => await NormaMcpClient.NormaMcpClient.CreateAsync());
 });
 
+builder.Services.AddSingleton<AsyncLazy<FilesMcpClient.FilesMcpClient>>(provider =>
+{
+    return new AsyncLazy<FilesMcpClient.FilesMcpClient>(async () => await FilesMcpClient.FilesMcpClient.CreateAsync());
+});
+
 
 var app = builder.Build();
 

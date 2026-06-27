@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/specification/main/schema/server.json",
+  "name": "FilesMcpServer",
+  "version": "0.1.0-beta",
+  "description": "MCP server for file operations",
+  "tools": [
+    {
+      "name": "write_string_to_file",
+      "description": "Записывает строку в указанный файл. Если файл существует — перезаписывает его.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Содержимое для записи в файл"
+          },
+          "filePath": {
+            "type": "string",
+            "description": "Полный путь к файлу, в который нужно записать данные"
+          }
+        },
+        "required": ["content", "filePath"]
+      }
+    }
+  ]
+}

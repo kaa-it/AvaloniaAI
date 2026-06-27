@@ -52,6 +52,29 @@ internal static class McpToolDefinitions
                 },
                 Required = new List<string> { "status" }
             }
+        }),
+        new ToolUnion(new Tool
+        {
+            Name = "write_string_to_file",
+            Description = "Записывает строку в указанный файл. Если файл существует — перезаписывает его.",
+            InputSchema = new InputSchema
+            {
+                Type = JsonSerializer.SerializeToElement("object", JsonOptions),
+                Properties = new Dictionary<string, JsonElement>
+                {
+                    ["content"] = JsonSerializer.SerializeToElement(new
+                    {
+                        type = "string",
+                        description = "Содержимое для записи в файл"
+                    }, JsonOptions),
+                    ["filePath"] = JsonSerializer.SerializeToElement(new
+                    {
+                        type = "string",
+                        description = "Полный путь к файлу, в который нужно записать данные"
+                    }, JsonOptions)
+                },
+                Required = new List<string> { "content", "filePath" }
+            }
         })
     ];
 }

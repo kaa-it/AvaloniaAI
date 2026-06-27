@@ -91,6 +91,7 @@ internal class Agent
 {
     private readonly ClaudeConversationManager _conversationManager;
     private readonly AsyncLazy<NormaMcpClient.NormaMcpClient> _mcpClientLazy;
+    private readonly AsyncLazy<FilesMcpClient.FilesMcpClient> _filesMcpClientLazy;
     private readonly ILogger<Agent> _logger;
     private readonly List<IInvariant> _invariants;
     
@@ -116,10 +117,12 @@ internal class Agent
     public Agent(
         ClaudeConversationManager conversationManager,
         AsyncLazy<NormaMcpClient.NormaMcpClient> mcpClientLazy,
+        AsyncLazy<FilesMcpClient.FilesMcpClient> filesMcpClientLazy,
         ILogger<Agent> logger)
     {
         _conversationManager = conversationManager;
         _mcpClientLazy = mcpClientLazy;
+        _filesMcpClientLazy = filesMcpClientLazy;
         _logger = logger;
         _invariants = [  ];
     }
@@ -168,6 +171,7 @@ internal class Agent
             var prompt = BuildPrompt(profile, message, IsPlanning);
 
         var mcpClient = await _mcpClientLazy.Value;
+        var filesMcpClient = await _filesMcpClientLazy.Value;
         string response = await _conversationManager.SendMessageWithToolsAsync(
             prompt,
             McpToolDefinitions.GetTools(),
@@ -181,6 +185,12 @@ internal class Agent
                         "get_orders" => await mcpClient.Orders(),
                         "get_orders_by_status" => await mcpClient.OrdersByStatus(
                             args.GetValueOrDefault("status")?.ToString() ?? ""),
+                        "write_string_to_file" =>
+                        [
+                            await filesMcpClient.WriteStringToFileAsync(
+                                args.GetValueOrDefault("content")?.ToString() ?? "",
+                                args.GetValueOrDefault("filePath")?.ToString() ?? "")
+                        ],
                         _ => [ $"Неизвестный инструмент: {toolName}" ]
                     };
                     return string.Join("\n", results);
@@ -209,9 +219,10 @@ internal class Agent
             }
             else
             {
-                _context = NextStage(_context, state);
-                
-                DoneIfNeeded();
+                if (!DoneIfNeeded())
+                {
+                    _context = NextStage(_context, state);
+                }
                 
                 return response;
             }
@@ -261,15 +272,21 @@ internal class Agent
             return;
         }
         
+        if (_context.currentStage >= _plan.Stages.Length)
+            return;
+        
         _context = _context with { currentStage = _context.currentStage + 1, step = 1, total = _plan.Stages[_context.currentStage].Steps.Length };
     }
 
-    private void DoneIfNeeded()
+    private bool DoneIfNeeded()
     {
         if (_context.currentStage == _plan.Stages.Length && _context.step == _plan.Stages.Last().Steps.Length)
         {
             _context = NextStage(_context, TaskState.Done);
+            return true;
         }
+        
+        return false;
     }
     
     private bool ValidateResponse(string message)
