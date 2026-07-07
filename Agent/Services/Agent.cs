@@ -89,7 +89,7 @@ record Plan
 
 internal class Agent
 {
-    private readonly ClaudeConversationManager _conversationManager;
+    private readonly IConversationManager _conversationManager;
     private readonly ILogger<Agent> _logger;
     private readonly List<IInvariant> _invariants;
     
@@ -112,7 +112,7 @@ internal class Agent
 
     private Plan? _plan;
     
-    public Agent(ClaudeConversationManager conversationManager, ILogger<Agent> logger)
+    public Agent(IConversationManager conversationManager, ILogger<Agent> logger)
     {
         _conversationManager = conversationManager;
         _logger = logger;
@@ -179,10 +179,11 @@ internal class Agent
             }
             else
             {
-                _context = NextStage(_context, state);
-                
-                DoneIfNeeded();
-                
+                if (!DoneIfNeeded())
+                {
+                    _context = NextStage(_context, state);
+                }
+
                 return response;
             }
         } while (true);
@@ -234,12 +235,15 @@ internal class Agent
         _context = _context with { currentStage = _context.currentStage + 1, step = 1, total = _plan.Stages[_context.currentStage].Steps.Length };
     }
 
-    private void DoneIfNeeded()
+    private bool DoneIfNeeded()
     {
         if (_context.currentStage == _plan.Stages.Length && _context.step == _plan.Stages.Last().Steps.Length)
         {
             _context = NextStage(_context, TaskState.Done);
+            return true;
         }
+        
+        return false;
     }
     
     private bool ValidateResponse(string message)

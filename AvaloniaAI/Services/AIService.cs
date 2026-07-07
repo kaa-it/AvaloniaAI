@@ -8,7 +8,10 @@ namespace AvaloniaAI.Services;
 
 public sealed class AiService
 {
-    private static readonly HttpClient AgentHttpClient = new();
+    private static readonly HttpClient AgentHttpClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(600)
+    };
 
     public record AiResponse(string Answer, int HistoryTokens = 0, int RequestTokens = 0, int ResponseTokens = 0);
 

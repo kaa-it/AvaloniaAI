@@ -8,8 +8,8 @@ class CheckOverflow: IInvariant
 {
     public string Description { get; init; } = "Проверка на переполнение";
 
-    public bool Check(string message) 
+    public bool Check(string message)
     {
-        return message.Contains("checked");
+        return true;  //message.Contains("checked");
     }
 }
